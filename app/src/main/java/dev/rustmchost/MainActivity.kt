@@ -9,7 +9,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.LinearLayout
+import android.widget.LinearLayout\nimport android.widget.Spinner\nimport android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
@@ -21,7 +21,7 @@ class MainActivity : Activity() {
     private var heap = "2G"
     private var port = "25565"
     private var serverName = "RustMC Server"
-    private var version = "1.21.4"
+    private var version = "1.21.4"\n    private var javaMajor = 21
     private var eula = false
     private val serverDir by lazy { File(filesDir, "server").apply { mkdirs() } }
     private val jar by lazy { File(serverDir, "server.jar") }
@@ -30,7 +30,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         serverName = prefs.getString("name", serverName) ?: serverName
-        version = prefs.getString("version", version) ?: version
+        version = prefs.getString("version", version) ?: version\n        javaMajor = prefs.getInt("javaMajor", javaMajor)
         heap = prefs.getString("heap", heap) ?: heap
         port = prefs.getString("port", port) ?: port
         eula = prefs.getBoolean("eula", false)
@@ -45,7 +45,7 @@ class MainActivity : Activity() {
         info = label("", 15f, Color.LTGRAY); root.addView(info)
         status = label("● STOPPED", 18f, Color.rgb(255, 190, 90)); root.addView(status)
         root.addView(Button(this).apply { text = "Import server JAR"; setOnClickListener { importJar() } })
-        root.addView(Button(this).apply { text = "Install embedded Java 21 runtime"; setOnClickListener { installRuntime() } })
+        root.addView(Button(this).apply { text = "Install selected Java runtime"; setOnClickListener { installRuntime() } })
         root.addView(Button(this).apply { text = "Server settings (heap, port, EULA)"; setOnClickListener { settings() } })
         root.addView(Button(this).apply { text = "Start server"; setOnClickListener { startServer() } })
         root.addView(Button(this).apply { text = "Stop server"; setOnClickListener { stopServer() } })
@@ -81,9 +81,9 @@ class MainActivity : Activity() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         fun field(h: String, v: String) = EditText(this).apply { hint = h; setText(v); setSingleLine(true) }
         val n = field("Server name", serverName); val ver = field("Minecraft version", version)
-        val p = field("Port 1-65535", port); val m = field("Java heap (e.g. 1G, 2G)", heap)
+        val p = field("Port 1-65535", port); val m = field("Java heap (e.g. 1G, 2G)", heap)\n        val javaPicker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, RuntimeInstaller.supportedMajors.map { "Java $it" }); setSelection(RuntimeInstaller.supportedMajors.indexOf(javaMajor).coerceAtLeast(0)) }
         val agree = CheckBox(this).apply { text = "I accept the server EULA"; isChecked = eula }
-        listOf(n, ver, p, m).forEach { form.addView(it) }; form.addView(agree)
+        listOf(n, ver, p, m).forEach { form.addView(it) }; form.addView(TextView(this).apply { text = "Java runtime"; setTextColor(Color.WHITE) }); form.addView(javaPicker); form.addView(agree)
         AlertDialog.Builder(this).setTitle("Server settings").setView(form)
             .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
                 val pv = p.text.toString().toIntOrNull(); val hv = m.text.toString().trim()
@@ -91,10 +91,10 @@ class MainActivity : Activity() {
                     !hv.matches(Regex("[1-9][0-9]*[MG]"))) {
                     console.text = "Invalid settings: valid port and heap like 2G required"; return@setPositiveButton
                 }
-                serverName = n.text.toString().trim(); version = ver.text.toString().trim()
+                serverName = n.text.toString().trim(); version = ver.text.toString().trim()\n                javaMajor = RuntimeInstaller.supportedMajors[javaPicker.selectedItemPosition]
                 port = pv.toString(); heap = hv; eula = agree.isChecked
                 prefs.edit().putString("name", serverName).putString("version", version)
-                    .putString("port", port).putString("heap", heap).putBoolean("eula", eula).apply()
+                    .putString("port", port).putString("heap", heap).putInt("javaMajor", javaMajor).putBoolean("eula", eula).apply()
                 writeProperties(); refreshProfile()
             }.show()
     }
@@ -105,11 +105,11 @@ class MainActivity : Activity() {
     }
 
     private fun installRuntime() {
-        status.text = "● INSTALLING JAVA 21"
+        status.text = "● INSTALLING JAVA $javaMajor"
         Thread {
             try {
-                RuntimeInstaller.install(this) { message -> runOnUiThread { console.text = message } }
-                runOnUiThread { status.text = "● JAVA 21 READY" }
+                RuntimeInstaller.install(this, javaMajor) { message -> runOnUiThread { console.text = message } }
+                runOnUiThread { status.text = "● JAVA $javaMajor READY" }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "● RUNTIME INSTALL FAILED"; console.text = "Runtime error: " + e.message }
             }
@@ -118,10 +118,10 @@ class MainActivity : Activity() {
 
     private fun startServer() {
         if (!jar.exists()) { console.text = "Import server.jar first."; return }
-        if (!File(filesDir, "runtime/java-21-openjdk/bin/java").exists()) { console.text = "Install embedded Java 21 runtime first."; return }
+        if (!RuntimeInstaller.runtimePath(this, javaMajor).exists()) { console.text = "Install Java $javaMajor runtime first. Java 22 may need a manually supplied runtime."; return }
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
         writeProperties()
-        val intent = Intent(this, MinecraftServerService::class.java).putExtra("heap", heap)
+        val intent = Intent(this, MinecraftServerService::class.java).putExtra("heap", heap).putExtra("javaMajor", javaMajor)
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
             status.text = "● STARTING (check console)"
@@ -140,6 +140,6 @@ class MainActivity : Activity() {
     }
 
     private fun refreshProfile() {
-        info.text = "$serverName | MC $version | Port $port | Heap $heap | JAR: " + if (jar.exists()) "ready" else "missing"
+        info.text = "$serverName | MC $version | Java $javaMajor | Port $port | Heap $heap | JAR: " + if (jar.exists()) "ready" else "missing"
     }
 }
