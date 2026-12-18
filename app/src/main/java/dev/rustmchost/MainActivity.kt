@@ -519,7 +519,7 @@ class MainActivity : Activity() {
             else -> architecture
         }
         val architectureCard = TextView(this).apply {
-            text = "DEVICE RUNTIME ARCHITECTURE\\n$architectureLabel"
+            text = "DEVICE RUNTIME ARCHITECTURE\n$architectureLabel"
             textSize = 13f
             setTextColor(Color.WHITE)
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -556,8 +556,8 @@ class MainActivity : Activity() {
             val java = RuntimeInstaller.runtimePath(this, major)
             val installed = java.isFile && java.canExecute()
             runtimeStatus.text = when {
-                installed -> "● Installed and executable\\n${java.absolutePath}"
-                major == 22 -> "Manual only. Put an Android-compatible Java 22 runtime at:\\n${java.parentFile?.parentFile?.absolutePath}"
+                installed -> "● Installed and executable\n${java.absolutePath}"
+                major == 22 -> "Manual only. Put an Android-compatible Java 22 runtime at:\n${java.parentFile?.parentFile?.absolutePath}"
                 else -> "Not installed. Select Install & select to download Java $major for $architecture."
             }
         }
@@ -612,7 +612,7 @@ class MainActivity : Activity() {
                 val major = selectedMajor()
                 val java = RuntimeInstaller.runtimePath(this, major)
                 if (major == 22) {
-                    runtimeStatus.text = "Java 22 is manual-only. Import an Android-compatible runtime to:\\n${java.parentFile?.parentFile?.absolutePath}"
+                    runtimeStatus.text = "Java 22 is manual-only. Import an Android-compatible runtime to:\n${java.parentFile?.parentFile?.absolutePath}"
                     return@setOnClickListener
                 }
                 installButton.isEnabled = false
@@ -632,7 +632,7 @@ class MainActivity : Activity() {
                             prefs.edit().putInt("javaMajor", major).apply()
                             refreshProfile()
                             status.text = "● JAVA $major READY"
-                            runtimeStatus.text = "● Java $major ($architecture) installed and selected for this profile.\\n${RuntimeInstaller.runtimePath(this, major).absolutePath}"
+                            runtimeStatus.text = "● Java $major ($architecture) installed and selected for this profile.\n${RuntimeInstaller.runtimePath(this, major).absolutePath}"
                             installButton.isEnabled = true
                             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
                         }
