@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.view.ViewGroup
 import android.widget.Button
@@ -28,6 +30,31 @@ class MainActivity : Activity() {
     private var eula = false
     private val serverDir by lazy { File(filesDir, "server").apply { mkdirs() } }
     private val jar by lazy { File(serverDir, "server.jar") }
+    private val handler = Handler(Looper.getMainLooper())
+    private var watching = false
+    private var baseline = 0
+    private val poller = object : Runnable {
+        override fun run() {
+            if (!watching) return
+            refreshLog()
+            val log = File(serverDir, "server.log")
+            if (log.exists()) {
+                val all = log.readText()
+                val t = if (all.length >= baseline) all.substring(baseline) else all
+                val started = t.lastIndexOf("RustMC Host started")
+                val exited = t.lastIndexOf("Server process exited")
+                val failed = t.lastIndexOf("launch error")
+                status.text = when {
+                    failed > started && failed > exited -> "● LAUNCH FAILED"
+                    started >= 0 && exited > started -> "● STOPPED"
+                    started >= 0 -> "● RUNNING"
+                    else -> status.text
+                }
+                if (status.text.contains("STOPPED") || status.text.contains("FAILED")) { watching = false; return }
+            }
+            handler.postDelayed(this, 2000)
+        }
+    }
     private val prefs by lazy { getSharedPreferences("profile", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,12 +85,26 @@ class MainActivity : Activity() {
         console = label("No server output yet. Import a server JAR and install the runtime to begin.", 13f, Color.LTGRAY)
         root.addView(ScrollView(this).apply { addView(console) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            @Suppress("DEPRECATION")
+            v.setPadding(24 + insets.systemWindowInsetLeft, 24 + insets.systemWindowInsetTop,
+                24 + insets.systemWindowInsetRight, 24 + insets.systemWindowInsetBottom)
+            insets
+        }
         refreshProfile(); setContentView(root)
     }
 
+    private fun startWatching() {
+        baseline = File(serverDir, "server.log").let { if (it.exists()) it.readText().length else 0 }
+        handler.removeCallbacks(poller); watching = true; handler.postDelayed(poller, 2000)
+    }
+
+    override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
+    override fun onResume() { super.onResume(); if (watching) handler.postDelayed(poller, 500) }
+
     private fun importJar() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "application/java-archive"
+            addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
         }, 10)
     }
 
@@ -130,14 +171,14 @@ class MainActivity : Activity() {
         val intent = Intent(this, MinecraftServerService::class.java).putExtra("heap", heap).putExtra("javaMajor", javaMajor)
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            status.text = "● STARTING (check console)"
+            status.text = "● STARTING (check console)"; startWatching()
             console.text = "Server service started. Refresh console after startup."
         } catch (e: Exception) { console.text = "Service launch failed: " + e.message }
     }
 
     private fun stopServer() {
         startService(Intent(this, MinecraftServerService::class.java).setAction("stop"))
-        status.text = "● STOP REQUESTED"
+        status.text = "● STOP REQUESTED"; startWatching()
     }
 
     private fun refreshLog() {
