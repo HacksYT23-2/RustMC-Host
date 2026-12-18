@@ -136,7 +136,8 @@ object ServerSoftwareInstaller {
             }
             "FABRIC" -> {
                 progress("Looking up Fabric loader for $version…")
-                val encodedVersion = encodePathSegment(version)\n                val loaders = JSONArray(getText("$FABRIC_META/versions/loader/$encodedVersion"))
+                val encodedVersion = encodePathSegment(version)
+                val loaders = JSONArray(getText("$FABRIC_META/versions/loader/$encodedVersion"))
                 if (loaders.length() == 0) throw IllegalStateException("No Fabric loader found for Minecraft $version")
                 val loaderVersion = loaders.getJSONObject(0).getJSONObject("loader").getString("version")
                 val installers = JSONArray(getText("$FABRIC_META/versions/installer"))
