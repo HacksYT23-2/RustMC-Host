@@ -1,5 +1,8 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+def bundledNdkVersion = "27.2.12479018"
+
 android {
+    ndkVersion bundledNdkVersion
     namespace 'dev.rustmchost'
     compileSdk 35
     defaultConfig {
@@ -16,6 +19,51 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+    sourceSets {
+        main {
+            // libc++_shared.so is needed by HostCraft's Android Java executables.
+            jniLibs.srcDir("$buildDir/generated/jniLibs")
+        }
+    }
+}
+
+tasks.register("stageAndroidCppRuntime") {
+    def generatedDir = file("$buildDir/generated/jniLibs")
+    outputs.dir(generatedDir)
+    doLast {
+        def ndkRoot = new File(android.sdkDirectory, "ndk/$bundledNdkVersion")
+        def prebuiltRoot = new File(ndkRoot, "toolchains/llvm/prebuilt")
+        def hostPrebuilt = prebuiltRoot.listFiles()?.find {
+            it.isDirectory() && (it.name.startsWith("linux-") || it.name.startsWith("darwin-") || it.name.startsWith("windows-"))
+        }
+        if (hostPrebuilt == null) {
+            throw new GradleException("Android NDK $bundledNdkVersion LLVM toolchain not found at $prebuiltRoot")
+        }
+        def sysrootLib = new File(hostPrebuilt, "sysroot/usr/lib")
+        def triples = [
+            "arm64-v8a": "aarch64-linux-android",
+            "armeabi-v7a": "arm-linux-androideabi",
+            "x86": "i686-linux-android",
+            "x86_64": "x86_64-linux-android"
+        ]
+        triples.each { abi, triple ->
+            def source = new File(new File(sysrootLib, triple), "libc++_shared.so")
+            if (!source.isFile()) {
+                throw new GradleException("NDK libc++ runtime missing for $abi: $source")
+            }
+            def destinationDir = new File(generatedDir, abi)
+            destinationDir.mkdirs()
+            copy {
+                from source
+                into destinationDir
+            }
+            logger.lifecycle("Staged Android libc++ runtime for $abi")
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(tasks.named("stageAndroidCppRuntime"))
 }
 dependencies {
     implementation 'org.apache.commons:commons-compress:1.27.1'
