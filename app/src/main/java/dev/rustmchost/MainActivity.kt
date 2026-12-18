@@ -92,54 +92,189 @@ class MainActivity : Activity() {
         heap = prefs.getString("heap", heap) ?: heap
         port = prefs.getString("port", port) ?: port
         eula = prefs.getBoolean("eula", false)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(20, 20, 20, 20)
-            setBackgroundColor(Color.rgb(12, 16, 25))
+        val bg = Color.rgb(12, 15, 22)
+        val surface = Color.rgb(23, 28, 39)
+        val surfaceRaised = Color.rgb(31, 38, 52)
+        val accent = Color.rgb(221, 70, 82)
+        val softText = Color.rgb(170, 180, 196)
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+        fun rounded(color: Int, radius: Int = 24, stroke: Int? = null): android.graphics.drawable.GradientDrawable =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = dp(radius).toFloat()
+                if (stroke != null) setStroke(dp(1), stroke)
+            }
+        fun label(text: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) =
+            TextView(this).apply {
+                this.text = text
+                textSize = size
+                setTextColor(color)
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+        fun section(text: String) = label(text.uppercase(), 11f, softText, true).apply {
+            letterSpacing = 0.12f
+            setPadding(dp(2), dp(18), 0, dp(10))
         }
-        val scrollRoot = ScrollView(this).apply { isFillViewport = true }
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(4, 4, 4, 4) }
-        fun label(s: String, size: Float, color: Int = Color.WHITE) =
-            TextView(this).apply { text = s; textSize = size; setTextColor(color) }
-        fun section(s: String) = label(s, 13f, Color.rgb(125, 175, 255))
-        fun actionButton(title: String, accent: Int = Color.rgb(35, 48, 70), onClick: () -> Unit) =
+        fun card(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(17), dp(18), dp(17))
+            background = rounded(surface, 26, Color.rgb(39, 47, 62))
+        }
+        fun actionButton(title: String, color: Int = surfaceRaised, onClick: () -> Unit) =
             Button(this).apply {
                 text = title
+                textSize = 13f
                 setTextColor(Color.WHITE)
-                setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent))
-                setOnClickListener { onClick() }
                 isAllCaps = false
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                background = rounded(color, 18)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                minHeight = dp(52)
+                stateListAnimator = null
+                setOnClickListener { onClick() }
             }
-        page.addView(label("RUSTMC HOST", 28f))
-        page.addView(label("Minecraft Java server manager", 14f, Color.LTGRAY))
-        page.addView(section("SERVER PROFILE"))
-        info = label("", 15f, Color.LTGRAY); page.addView(info)
-        status = label("● STOPPED", 18f, Color.rgb(255, 190, 90)); page.addView(status)
-        page.addView(actionButton("🗂  Manage server profiles") { manageProfiles() })
-        page.addView(actionButton("📁  Server files location") { showServerFiles() })
-        page.addView(actionButton("⬇  Download server software") { downloadServerSoftware() })
-        page.addView(actionButton("📦  Import server JAR") { importJar() })
-        page.addView(actionButton("☕  Install selected Java runtime") { installRuntime() })
-        page.addView(actionButton("⚙️  Server settings") { settings() })
-        page.addView(actionButton("▶  Start server", Color.rgb(25, 115, 75)) { startServer() })
-        page.addView(actionButton("■  Stop server", Color.rgb(130, 45, 50)) { stopServer() })
-        page.addView(actionButton("↻  Refresh console log") { refreshLog() })
-        page.addView(section("LIVE SERVER MONITOR"))
-        metrics = label("Players: -- | TPS: waiting for server output", 14f, Color.rgb(125, 210, 170))
-        page.addView(metrics)
-        page.addView(section("LIVE CONSOLE"))
-        console = label("No server output yet. Download/import server software and install Java to begin.", 13f, Color.LTGRAY)
-        console.setTextIsSelectable(true)
-        page.addView(ScrollView(this).apply { addView(console) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        commandInput = EditText(this).apply { hint = "Enter server command (e.g. say Hello)"; setSingleLine(true) }
-        page.addView(commandInput)
-        page.addView(actionButton("Send console command") { sendServerCommand() })
+        fun row(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        fun addPair(target: LinearLayout, first: Button, second: Button) {
+            target.addView(first, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(6) })
+            target.addView(second, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(6) })
+        }
+
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = 0
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
+        val scrollRoot = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(28))
+        }
+
+        val brandRow = row().apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            val mark = TextView(this@MainActivity).apply {
+                text = "RM"
+                textSize = 15f
+                typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = android.view.Gravity.CENTER
+                background = rounded(accent, 15)
+            }
+            addView(mark, LinearLayout.LayoutParams(dp(46), dp(46)))
+            val brand = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                addView(label("RUSTMC HOST", 19f, Color.WHITE, true))
+                addView(label("JAVA SERVER CONTROL CENTER", 9f, softText, true))
+            }
+            addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(this@MainActivity).apply {
+                text = "BETA"
+                textSize = 10f
+                letterSpacing = 0.1f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(255, 177, 184))
+                background = rounded(Color.rgb(70, 31, 40), 50)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+            })
+        }
+        page.addView(brandRow, LinearLayout.LayoutParams(-1, dp(52)))
+
+        val hero = card().apply {
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            background = rounded(Color.rgb(35, 27, 37), 28, Color.rgb(92, 47, 57))
+        }
+        hero.addView(label("SERVER OVERVIEW", 10f, Color.rgb(242, 157, 165), true))
+        hero.addView(label(serverName, 25f, Color.WHITE, true).apply {
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        hero.addView(label("Profile: $activeProfileId", 12f, softText))
+        status = label("●  STOPPED", 12f, Color.rgb(255, 207, 143), true).apply {
+            background = rounded(Color.rgb(76, 53, 36), 50)
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+        }
+        hero.addView(status, LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = dp(16)
+        })
+        hero.addView(label("Keep your worlds, runtime and server settings organized in one place.", 12f, softText).apply {
+            setPadding(0, dp(15), 0, 0)
+        })
+        page.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
+
+        page.addView(section("Active server"))
+        val profileCard = card()
+        info = label("", 12f, softText).apply { setLineSpacing(dp(3).toFloat(), 1f) }
+        profileCard.addView(info)
+        metrics = label("Players  --     TPS  waiting for server output", 13f, Color.rgb(135, 220, 177), true).apply {
+            background = rounded(Color.rgb(24, 52, 43), 16)
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+        }
+        profileCard.addView(metrics, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        page.addView(profileCard, LinearLayout.LayoutParams(-1, -2))
+
+        page.addView(section("Server controls"))
+        val profileRow = row()
+        addPair(profileRow,
+            actionButton("Profiles") { manageProfiles() },
+            actionButton("Server files") { showServerFiles() })
+        page.addView(profileRow)
+        val softwareRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(softwareRow,
+            actionButton("Download software", Color.rgb(65, 37, 47)) { downloadServerSoftware() },
+            actionButton("Import server JAR") { importJar() })
+        page.addView(softwareRow)
+        val setupRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(setupRow,
+            actionButton("Java runtime") { installRuntime() },
+            actionButton("Settings") { settings() })
+        page.addView(setupRow)
+
+        page.addView(section("Power"))
+        val powerRow = row()
+        addPair(powerRow,
+            actionButton("▶   Start server", Color.rgb(35, 112, 79)) { startServer() },
+            actionButton("■   Stop server", Color.rgb(120, 48, 58)) { stopServer() })
+        page.addView(powerRow)
+
+        page.addView(section("Live console"))
+        val consoleCard = card()
+        console = label("No server output yet. Download or import server software, install Java, then start your server.", 12f, Color.rgb(197, 207, 221)).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }
+        consoleCard.addView(ScrollView(this).apply {
+            isFillViewport = false
+            addView(console)
+        }, LinearLayout.LayoutParams(-1, dp(210)))
+        page.addView(consoleCard)
+
+        commandInput = EditText(this).apply {
+            hint = "Enter a server command..."
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(127, 139, 157))
+            setSingleLine(true)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            background = rounded(surfaceRaised, 17, Color.rgb(48, 58, 75))
+        }
+        page.addView(commandInput, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+        page.addView(actionButton("Send command", accent) { sendServerCommand() },
+            LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        page.addView(actionButton("Refresh console", surfaceRaised) { refreshLog() },
+            LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+
         scrollRoot.addView(page)
-        root.addView(scrollRoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(scrollRoot, LinearLayout.LayoutParams(-1, 0, 1f))
         root.setOnApplyWindowInsetsListener { v, insets ->
             @Suppress("DEPRECATION")
-            v.setPadding(24 + insets.systemWindowInsetLeft, 24 + insets.systemWindowInsetTop,
-                24 + insets.systemWindowInsetRight, 24 + insets.systemWindowInsetBottom)
+            v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
             insets
         }
         refreshProfile(); setContentView(root)
