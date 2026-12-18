@@ -22,6 +22,8 @@ class MainActivity : Activity() {
     private lateinit var info: TextView
     private lateinit var status: TextView
     private lateinit var console: TextView
+    private lateinit var metrics: TextView
+    private lateinit var commandInput: EditText
     private var heap = "2G"
     private var port = "25565"
     private var serverName = "RustMC Server"
@@ -45,6 +47,7 @@ class MainActivity : Activity() {
             if (log.exists()) {
                 val all = log.readText()
                 val t = if (all.length >= baseline) all.substring(baseline) else all
+                updateMetrics(all)
                 val started = t.lastIndexOf("RustMC Host started")
                 val exited = t.lastIndexOf("Server process exited")
                 val failed = t.lastIndexOf("launch error")
@@ -103,11 +106,17 @@ class MainActivity : Activity() {
         page.addView(actionButton("▶  Start server", Color.rgb(25, 115, 75)) { startServer() })
         page.addView(actionButton("■  Stop server", Color.rgb(130, 45, 50)) { stopServer() })
         page.addView(actionButton("↻  Refresh console log") { refreshLog() })
+        page.addView(section("LIVE SERVER MONITOR"))
+        metrics = label("Players: -- | TPS: waiting for server output", 14f, Color.rgb(125, 210, 170))
+        page.addView(metrics)
         page.addView(section("LIVE CONSOLE"))
-        console = label("No server output yet. Import a server JAR and install Java to begin.", 13f, Color.LTGRAY)
+        console = label("No server output yet. Download/import server software and install Java to begin.", 13f, Color.LTGRAY)
         console.setTextIsSelectable(true)
         page.addView(ScrollView(this).apply { addView(console) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        commandInput = EditText(this).apply { hint = "Enter server command (e.g. say Hello)"; setSingleLine(true) }
+        page.addView(commandInput)
+        page.addView(actionButton("Send console command") { sendServerCommand() })
         scrollRoot.addView(page)
         root.addView(scrollRoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -354,6 +363,26 @@ class MainActivity : Activity() {
     private fun stopServer() {
         startService(Intent(this, MinecraftServerService::class.java).setAction("stop"))
         status.text = "● STOP REQUESTED"; startWatching()
+    }
+
+    private fun sendServerCommand() {
+        val command = commandInput.text.toString().trim()
+        if (command.isBlank()) return
+        val intent = Intent(this, MinecraftServerService::class.java)
+            .setAction("command").putExtra("command", command)
+        startService(intent)
+        commandInput.text.clear()
+    }
+
+    private fun updateMetrics(logText: String) {
+        val playerRegex = Regex("""There are (\\d+) of a max of (\\d+) players online""")
+        val playerMatch = playerRegex.findAll(logText).lastOrNull()
+        val players = playerMatch?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: "--"
+        val tpsRegex = Regex("""TPS from last 1m, 5m, 15m:\\s*([0-9.]+),\\s*([0-9.]+),\\s*([0-9.]+)""")
+        val tpsMatch = tpsRegex.findAll(logText).lastOrNull()
+        val tps = tpsMatch?.let { "${it.groupValues[1]} / ${it.groupValues[2]} / ${it.groupValues[3]}" }
+            ?: if (prefs.getString("software", "CUSTOM") in listOf("PAPER", "PURPUR")) "waiting for /tps" else "not provided by this server"
+        metrics.text = "Players: $players | TPS 1m/5m/15m: $tps"
     }
 
     private fun refreshLog() {
