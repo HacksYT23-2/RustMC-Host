@@ -66,6 +66,23 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         activeProfileId = profileRegistry.getString("active", "default") ?: "default"
+        if (!activeProfileId.matches(Regex("[a-z0-9_-]{1,32}"))) activeProfileId = "default"
+        val defaultPrefs = getSharedPreferences("profile_default", MODE_PRIVATE)
+        val legacyPrefs = getSharedPreferences("profile", MODE_PRIVATE)
+        if (!defaultPrefs.contains("name") && legacyPrefs.contains("name")) {
+            val editor = defaultPrefs.edit()
+            legacyPrefs.all.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            editor.apply()
+        }
         val knownProfiles = profileRegistry.getStringSet("ids", setOf("default"))?.toMutableSet() ?: mutableSetOf("default")
         knownProfiles.add("default")
         profileRegistry.edit().putStringSet("ids", knownProfiles).apply()
@@ -391,6 +408,11 @@ class MainActivity : Activity() {
     }
 
     private fun refreshProfile() {
-        info.text = "$serverName | MC $version | Java $javaMajor | Port $port | Heap $heap | JAR: " + if (jar.exists()) "ready" else "missing"
+        val software = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
+        val ready = if (software == "FORGE") {
+            val forgeId = prefs.getString("forgeId", "") ?: ""
+            File(serverDir, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt").isFile
+        } else jar.exists()
+        info.text = "$activeProfileId | $serverName | MC $version | $software | Java $javaMajor | Port $port | Heap $heap | Files: " + if (ready) "ready" else "missing"
     }
 }
