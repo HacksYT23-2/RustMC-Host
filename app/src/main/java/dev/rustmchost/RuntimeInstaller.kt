@@ -27,12 +27,17 @@ object RuntimeInstaller {
         }
     }
 
-    fun runtimePath(context: Context, major: Int) =
-        File(context.filesDir, "runtime/java-$major-${runtimeArch(context)}-openjdk/bin/java")
+    fun runtimePath(context: Context, major: Int): File {
+        val arch = runtimeArch(context)
+        val current = File(context.filesDir, "runtime/java-$major-$arch-openjdk/bin/java")
+        // Preserve runtimes downloaded by older ARM64 builds when upgrading the app.
+        val legacyArm64 = File(context.filesDir, "runtime/java-$major-openjdk/bin/java")
+        return if (arch == "aarch64" && !current.exists() && legacyArm64.exists()) legacyArm64 else current
+    }
 
     fun install(context: Context, major: Int, progress: (String) -> Unit) {
         require(major in downloadableMajors) {
-            "Java $major Android runtime download is not currently published. Import a compatible runtime into files/runtime/java-$major-openjdk/ instead."
+            "Java $major Android runtime download is not currently published. Import a compatible runtime into files/runtime/java-$major-${runtimeArch(context)}-openjdk/ instead."
         }
         val root = File(context.filesDir, "runtime")
         val java = runtimePath(context, major)
