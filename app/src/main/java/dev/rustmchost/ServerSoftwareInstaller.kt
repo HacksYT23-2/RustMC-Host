@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 object ServerSoftwareInstaller {
     data class Result(val software: String, val minecraftVersion: String, val forgeId: String? = null)
@@ -67,11 +68,15 @@ object ServerSoftwareInstaller {
         }
     }
 
-    private fun safeSegment(value: String): String {
+    private fun safeSegment(value: String, allowSpaces: Boolean = false): String {
         val clean = value.trim()
-        require(clean.matches(Regex("[A-Za-z0-9._-]{1,64}"))) { "Invalid version: $value" }
+        val pattern = if (allowSpaces) Regex("[A-Za-z0-9 ._-]{1,64}") else Regex("[A-Za-z0-9._-]{1,64}")
+        require(clean.matches(pattern)) { "Invalid version: $value" }
         return clean
     }
+
+    private fun encodePathSegment(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     fun install(
         context: Context,
@@ -82,7 +87,7 @@ object ServerSoftwareInstaller {
         javaBinary: File?,
         progress: (String) -> Unit
     ): Result {
-        val version = safeSegment(minecraftVersion)
+        val version = safeSegment(minecraftVersion, allowSpaces = software == "FABRIC")
         val target = File(serverDirectory, "server.jar")
         when (software) {
             "VANILLA" -> {
@@ -93,32 +98,45 @@ object ServerSoftwareInstaller {
                     .firstOrNull { it.optString("id") == version }?.optString("url")
                     ?: throw IllegalStateException("Minecraft version $version is not in the official manifest")
                 val metadata = JSONObject(getText(metadataUrl))
-                val serverUrl = metadata.getJSONObject("downloads").getJSONObject("server").getString("url")
+                val serverUrl = metadata.optJSONObject("downloads")?.optJSONObject("server")?.optString("url")
+                if (serverUrl.isNullOrBlank()) {
+                    throw IllegalStateException("Minecraft $version is listed by Mojang, but Mojang does not publish a dedicated server JAR for this version.")
+                }
                 download(serverUrl, target, progress)
                 return Result(software, version)
             }
             "PAPER" -> {
-                progress("Looking up stable Paper build for $version…")
-                val builds = JSONArray(getText("$PAPER_API/projects/paper/versions/$version/builds"))
-                var url: String? = null
+                progress("Looking up Paper builds for $version…")
+                val encodedVersion = encodePathSegment(version)
+                val builds = JSONArray(getText("$PAPER_API/projects/paper/versions/$encodedVersion/builds"))
+                var stableUrl: String? = null
+                var fallbackUrl: String? = null
                 for (i in 0 until builds.length()) {
                     val build = builds.getJSONObject(i)
-                    if (build.optString("channel") == "STABLE") {
-                        url = build.optJSONObject("downloads")?.optJSONObject("server:default")?.optString("url")
-                        if (!url.isNullOrBlank()) break
+                    val candidate = build.optJSONObject("downloads")
+                        ?.optJSONObject("server:default")?.optString("url")
+                    if (!candidate.isNullOrBlank()) {
+                        if (fallbackUrl == null) fallbackUrl = candidate
+                        if (build.optString("channel") == "STABLE") {
+                            stableUrl = candidate
+                            break
+                        }
                     }
                 }
-                download(url ?: throw IllegalStateException("No stable Paper build exists for Minecraft $version"), target, progress)
+                val selectedUrl = stableUrl ?: fallbackUrl
+                    ?: throw IllegalStateException("Paper has no downloadable build for Minecraft $version")
+                progress(if (stableUrl != null) "Downloading stable Paper $version…" else "No stable Paper build exists for $version. Downloading its available preview build…")
+                download(selectedUrl, target, progress)
                 return Result(software, version)
             }
             "PURPUR" -> {
                 progress("Downloading latest Purpur build for $version…")
-                download("$PURPUR_API/$version/latest/download", target, progress)
+                download("$PURPUR_API/${encodePathSegment(version)}/latest/download", target, progress)
                 return Result(software, version)
             }
             "FABRIC" -> {
                 progress("Looking up Fabric loader for $version…")
-                val loaders = JSONArray(getText("$FABRIC_META/versions/loader/$version"))
+                val encodedVersion = encodePathSegment(version)\n                val loaders = JSONArray(getText("$FABRIC_META/versions/loader/$encodedVersion"))
                 if (loaders.length() == 0) throw IllegalStateException("No Fabric loader found for Minecraft $version")
                 val loaderVersion = loaders.getJSONObject(0).getJSONObject("loader").getString("version")
                 val installers = JSONArray(getText("$FABRIC_META/versions/installer"))
@@ -130,7 +148,7 @@ object ServerSoftwareInstaller {
                         break
                     }
                 }
-                val url = "$FABRIC_META/versions/loader/$version/$loaderVersion/$installerVersion/server/jar"
+                val url = "$FABRIC_META/versions/loader/$encodedVersion/$loaderVersion/$installerVersion/server/jar"
                 download(url, target, progress)
                 return Result(software, version)
             }
