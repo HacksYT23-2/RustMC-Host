@@ -213,7 +213,20 @@ class MainActivity : Activity() {
 
     private fun writeProperties() {
         File(serverDir, "eula.txt").writeText("eula=${eula}\n")
-        File(serverDir, "server.properties").writeText("server-port=$port\nmotd=$serverName\n")
+        fun prop(key: String, value: String) = "$key=$value\n"
+        val properties = buildString {
+            append(prop("server-port", port))
+            append(prop("motd", serverName.replace("\\", "\\\\").replace("\n", " ")))
+            append(prop("gamemode", prefs.getString("gamemode", "survival") ?: "survival"))
+            append(prop("difficulty", prefs.getString("difficulty", "normal") ?: "normal"))
+            append(prop("max-players", prefs.getString("maxPlayers", "20") ?: "20"))
+            append(prop("view-distance", prefs.getString("viewDistance", "10") ?: "10"))
+            append(prop("simulation-distance", prefs.getString("simulationDistance", "10") ?: "10"))
+            append(prop("online-mode", prefs.getBoolean("onlineMode", true).toString()))
+            append(prop("pvp", prefs.getBoolean("pvp", true).toString()))
+            append(prop("enable-command-block", prefs.getBoolean("commandBlocks", false).toString()))
+        }
+        File(serverDir, "server.properties").writeText(properties)
     }
 
     private fun installRuntime() {
@@ -233,7 +246,10 @@ class MainActivity : Activity() {
         if (!RuntimeInstaller.runtimePath(this, javaMajor).exists()) { console.text = "Install Java $javaMajor runtime first. Java 22 may need a manually supplied runtime."; return }
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
         writeProperties()
-        val intent = Intent(this, MinecraftServerService::class.java).putExtra("heap", heap).putExtra("javaMajor", javaMajor)
+        val intent = Intent(this, MinecraftServerService::class.java)
+            .putExtra("heap", heap).putExtra("xms", prefs.getString("xms", "512M") ?: "512M")
+            .putExtra("jvmFlags", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
+            .putExtra("javaMajor", javaMajor)
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
             status.text = "● STARTING (check console)"; startWatching()
