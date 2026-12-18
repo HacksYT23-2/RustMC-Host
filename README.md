@@ -1,30 +1,52 @@
 # RustMC Host
 
-Android app for importing, configuring, and running Minecraft Java server JARs directly on-device. No Termux or external terminal app is used.
+Android app for downloading, importing, configuring, and running Minecraft Java server software directly on-device. No Termux or external terminal app is required.
 
-## Current implementation
-- Import server JAR, configure server name/version, port, Java heap, and EULA
-- Selectable Java runtime profile: Java 8, 17, 21, 22, or 25
-- In-app Android ARM64 JRE downloads for Java 8, 17, 21, and 25
-- Java 22 can be selected and launched if a compatible runtime is manually placed in app-private `files/runtime/java-22-openjdk/`; a maintained Android Java 22 release archive was not found, so no fake download URL is configured
-- App-private server storage and app-owned foreground process service
-- Console log, start/stop controls, and basic server.properties generation
-- Rust profile/state validation scaffold and GitHub Actions build/test workflow
+## Server management
 
-## Runtime source
-Java 8, 17, 21, and 25 ARM64 archives use HostCraft Android OpenJDK release assets. Downloads are not bundled in the APK. The installer checks HTTP status and archive path traversal, but does not currently pin release checksums.
+- Download official Vanilla server JARs from Mojang's version metadata.
+- Download stable Paper builds, latest Purpur builds, and Fabric server launch JARs.
+- Install Forge using its official installer; the app launches the generated Forge argument file.
+- Import a custom server JAR for other server distributions.
+- Create multiple isolated profiles. Each profile has its own server JAR, world, logs, EULA, server.properties, Java selection, JVM settings, and server configuration.
+- Configure initial and maximum heap, additional JVM flags, port, MOTD, game mode, difficulty, max players, view distance, simulation distance, online mode, PvP, and command blocks.
+- Send commands to the running server from the in-app console.
+- Monitor player counts from server output. Paper and Purpur profiles also receive periodic `tps` requests and display the 1m/5m/15m results when the server reports them.
+- Runs the server in an app-owned foreground service. Only one server process is run at a time; profiles are independently stored and can be switched.
+
+## Java runtimes
+
+- Select Java 8, 17, 21, 22, or 25 per profile.
+- The installer selects ARM64, ARM32, x86, or x86_64 assets based on Android's reported ABI.
+- HostCraft Android OpenJDK archives are downloaded on demand for Java 8, 17, 21, and 25 where a matching architecture asset exists.
+- Java 22 currently requires a compatible runtime supplied manually under the app-private `files/runtime/java-22-<abi>-openjdk/` directory. On ARM64, the legacy `java-22-openjdk` path is also recognized.
+- Java selection remains manual. RustMC Host does not yet verify that the selected Java major is correct for a selected Minecraft/server version.
+
+## Server software sources
+
+- Vanilla: Mojang version manifest and per-version metadata.
+- Paper: PaperMC Downloads Service v3, requesting stable builds with a descriptive User-Agent.
+- Purpur: PurpurMC Downloads API.
+- Fabric: Fabric Meta API server JAR endpoint.
+- Forge: Forge Maven installer, run locally in the profile directory.
+
+Downloads are performed at runtime and are not bundled into the APK. Software availability depends on the upstream project and Minecraft version. Forge installation can take longer because it downloads its required libraries.
 
 ## Verification and limitations
+
+- GitHub Actions validates Android compilation and APK packaging only. It does not prove runtime downloads, server startup, server boot, or player connectivity.
+- Runtime install, process launch, EULA acceptance, server boot, graceful stop, command input, and networking still require testing in Waydroid or on a physical Android device.
+- The software installer does not currently pin all upstream download checksums.
+- Player and TPS metrics are parsed from console output. TPS is only available from server software that provides the `tps` command (currently requested for Paper and Purpur).
+- Android background limits, battery controls, RAM pressure, thermal throttling, inbound networking, and port forwarding can affect uptime.
 - This is a Java server runner with a Rust profile-validation component, not a Rust Minecraft server engine.
-- Java selection is manual; server JAR compatibility is not automatically detected.
-- Java 22 runtime installation requires a compatible manually supplied runtime.
-- Runtime install, process launch, server boot, stop, and player connectivity still require device testing. APK CI alone does not prove a Minecraft server boots.
-- Android background limits, OEM battery controls, RAM pressure, thermal throttling, inbound networking, and port forwarding can affect uptime.
 
 ## Build
-Download `rustmc-host-debug-apk` from a successful GitHub Actions run. Local: `gradle assembleDebug`.
+
+Download `rustmc-host-debug-apk` from a successful GitHub Actions run. Local build: `gradle assembleDebug`.
 
 ## Layout
-- `app/`: Android manager, runtime installer, foreground process service
+
+- `app/`: Android manager, server software and runtime installers, foreground process service
 - `rust-core/`: Rust profile/state validation scaffold
 - `.github/workflows/android.yml`: Android APK and Rust CI
