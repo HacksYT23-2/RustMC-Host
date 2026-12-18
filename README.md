@@ -43,7 +43,7 @@ Downloads are performed at runtime and are not bundled into the APK. Software av
 
 ## Build
 
-Download `rustmc-host-debug-apk` from a successful GitHub Actions run. Local build: `gradle assembleDebug`.
+Download `rustmc-host-debug-apk` from a successful GitHub Actions run. For local builds, install Android NDK `27.2.12479018` with SDK Manager, then run `gradle assembleDebug`. The build stages the NDK's ABI-matched `libc++_shared.so` into the APK and extracts it for child Java processes.
 
 ## Layout
 
