@@ -48,10 +48,15 @@ class MinecraftServerService : Service() {
                 if (!java.isFile || !java.canExecute()) throw IllegalStateException("Java binary is not executable: ${java.absolutePath}")
                 base.mkdirs()
                 logFile.parentFile?.mkdirs()
-                logFile.appendText("\\n[Host] Launching Java from ${java.absolutePath}\\n[Host] Server JAR: ${jar.absolutePath}\\n[Host] Working directory: ${base.absolutePath}\\n")
-                val pb = ProcessBuilder(java.absolutePath, "-Xms256M", "-Xmx" + (intent?.getStringExtra("heap") ?: "2G"),
-                    "-Djava.awt.headless=true", "-jar", jar.absolutePath, "nogui")
-                    .directory(base).redirectErrorStream(true)
+                val xms = intent?.getStringExtra("xms") ?: "512M"
+                val xmx = intent?.getStringExtra("heap") ?: "2G"
+                val extraFlags = (intent?.getStringExtra("jvmFlags") ?: "-XX:+UseG1GC")
+                    .trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                val args = mutableListOf(java.absolutePath, "-Xms$xms", "-Xmx$xmx", "-Djava.awt.headless=true")
+                args.addAll(extraFlags)
+                args.addAll(listOf("-jar", jar.absolutePath, "nogui"))
+                logFile.appendText("\\n[Host] Java: ${java.absolutePath}\\n[Host] Java major: $javaMajor\\n[Host] JVM args: ${args.drop(1).takeWhile { it != "-jar" }.joinToString(" ")}\\n[Host] Server JAR: ${jar.absolutePath}\\n[Host] Working directory: ${base.absolutePath}\\n")
+                val pb = ProcessBuilder(args).directory(base).redirectErrorStream(true)
                 process = pb.start()
                 FileOutputStream(logFile, true).bufferedWriter().use { out ->
                     out.write("\n--- RustMC Host started ---\n")
