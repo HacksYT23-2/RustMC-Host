@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111827">
+<meta name="description" content="RustMC Host: an Android app for running Minecraft Java servers locally, without Termux.">
+<title>RustMC Host | Minecraft server hosting on Android</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1018;--panel:#131c29;--line:#263447;--text:#edf4ff;--muted:#a9b8cc;--green:#72e6a2;--blue:#86b7ff}
+*{box-sizing:border-box}body{margin:0;font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif;background:radial-gradient(ellipse at top,#172b3e 0,#0b1018 55%);color:var(--text)}
+main{max-width:1000px;margin:auto;padding:32px 22px 70px}nav{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding:8px 0 50px}.brand{font-weight:850;font-size:1.25rem;letter-spacing:.4px}.brand span{color:var(--green)}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.hero{padding:32px 0 50px}.eyebrow{color:var(--green);font-weight:700;text-transform:uppercase;letter-spacing:2px;font-size:.82rem}h1{font-size:clamp(2.5rem,7vw,5rem);line-height:1.04;margin:14px 0 20px;letter-spacing:-2px}h2{font-size:1.7rem;margin:0 0 14px}p{color:var(--muted);max-width:720px}.actions{display:flex;gap:12px;flex-wrap:wrap;margin:26px 0}.btn{display:inline-block;padding:12px 18px;border-radius:12px;font-weight:750;background:var(--green);color:#062014}.btn.secondary{background:var(--panel);color:var(--text);border:1px solid var(--line)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:26px 0 50px}.card{padding:22px;background:#121b28d9;border:1px solid var(--line);border-radius:18px}.card h3{margin:0 0 8px}.card p{margin:0}.notice{border-left:3px solid #f1c36d;padding:14px 18px;background:#1b1a16;border-radius:0 12px 12px 0;color:#d9c9a7;margin:20px 0 40px}footer{border-top:1px solid var(--line);padding-top:22px;color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body><main>
+<nav><div class="brand">⚙ <span>RustMC</span> Host</div><div><a href="https://github.com/HacksYT23-2/RustMC-Host">Source code</a>　·　<a href="https://github.com/HacksYT23-2/RustMC-Host/issues">Report a bug</a></div></nav>
+<section class="hero"><div class="eyebrow">Minecraft Java servers · Android · No Termux</div><h1>Your phone.<br><span style="color:var(--green)">Your server.</span></h1><p>RustMC Host is an Android project aiming to make running a Minecraft Java server on your own device straightforward: bring a server JAR, choose a Java runtime, configure it, and launch from a simple app.</p><div class="actions"><a class="btn" href="https://github.com/HacksYT23-2/RustMC-Host">View project on GitHub ↗</a><a class="btn secondary" href="https://github.com/HacksYT23-2/RustMC-Host/actions">CI builds & artifacts ↗</a></div></section>
+<section><h2>Project features</h2><div class="grid">
+<div class="card"><h3>App-owned server process</h3><p>Designed to run the Java server from Android without a separate terminal app or Termux.</p></div>
+<div class="card"><h3>Runtime choices</h3><p>Java 8, 17, 21, 22 and 25 profile selection, with Android ARM64 runtime downloads currently wired for 8, 17, 21 and 25.</p></div>
+<div class="card"><h3>Server controls</h3><p>Import a server JAR, set heap and port, accept the EULA, start/stop, and inspect server logs.</p></div>
+<div class="card"><h3>Open development</h3><p>Source, build automation, known limitations, and issue tracking are available on GitHub.</p></div>
+</div></section>
+<div class="notice"><strong>Development status:</strong> This is an early prototype, not a stable release. A successful Android APK build does not guarantee the JVM or Minecraft server will run on every phone. Java 22 currently requires a compatible runtime supplied manually. Device boot and multiplayer networking tests are still needed.</div>
+<section><h2>Getting started (prototype)</h2><p>1. Check the repository README and latest Actions run.<br>2. Download the debug APK only from a successful workflow artifact.<br>3. On an ARM64 Android device, import a compatible Minecraft server JAR, install its Java runtime, configure the EULA and heap, then try starting the server.<br>4. If anything fails, open a GitHub issue with the Android version, device model, selected Java major, server version, and relevant log excerpt. Never post passwords or private data.</p></section>
+<footer>RustMC Host is an independent community project and is not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB. <br>© RustMC Host project · <a href="https://github.com/HacksYT23-2/RustMC-Host">GitHub</a></footer>
+</main></body></html>
