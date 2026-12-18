@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var watching = false
     private var baseline = 0
+    private var versionPickerDialog: AlertDialog? = null
     private val poller = object : Runnable {
         override fun run() {
             if (!watching) return
@@ -350,8 +351,28 @@ class MainActivity : Activity() {
             hint = "Forge build (e.g. 47.4.0, Forge only)"
             setSingleLine(true)
         }
+        val browseVersions = Button(this).apply {
+            text = "Browse all Minecraft versions"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(65, 37, 47))
+                cornerRadius = 16 * resources.displayMetrics.density
+            }
+            setOnClickListener {
+                browseMinecraftVersions(kinds[picker.selectedItemPosition].uppercase(), mcVersion)
+            }
+        }
         form.addView(TextView(this).apply { text = "Server software"; setTextColor(Color.WHITE) })
-        form.addView(picker); form.addView(mcVersion); form.addView(forgeBuild)
+        form.addView(picker)
+        form.addView(TextView(this).apply {
+            text = "Minecraft version"
+            setTextColor(Color.WHITE)
+            setPadding(0, 10, 0, 2)
+        })
+        form.addView(mcVersion)
+        form.addView(browseVersions)
+        form.addView(forgeBuild)
         AlertDialog.Builder(this).setTitle("Download server software").setView(form)
             .setNegativeButton("Cancel", null).setPositiveButton("Install") { _, _ ->
                 val type = kinds[picker.selectedItemPosition].uppercase()
@@ -384,6 +405,101 @@ class MainActivity : Activity() {
                     }
                 }.start()
             }.show()
+    }
+
+    private fun browseMinecraftVersions(software: String, target: EditText) {
+        val loading = AlertDialog.Builder(this)
+            .setTitle("Loading $software versions")
+            .setMessage("Fetching the latest version catalog…")
+            .setNegativeButton("Cancel", null)
+            .create()
+        loading.show()
+        Thread {
+            try {
+                val versions = MinecraftVersionCatalog.load(software)
+                runOnUiThread {
+                    loading.dismiss()
+                    if (versions.isEmpty()) {
+                        AlertDialog.Builder(this)
+                            .setTitle("No versions found")
+                            .setMessage("The $software provider did not return any Minecraft versions.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                        return@runOnUiThread
+                    }
+
+                    val density = resources.displayMetrics.density
+                    fun dp(value: Int) = (value * density).toInt()
+                    val content = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(16), dp(8), dp(16), dp(8))
+                    }
+                    val search = EditText(this).apply {
+                        hint = "Search versions (example: 1.20.1 or 1.8.9)"
+                        setSingleLine(true)
+                        textSize = 14f
+                        setTextColor(Color.WHITE)
+                        setHintTextColor(Color.rgb(127, 139, 157))
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(Color.rgb(31, 38, 52))
+                            cornerRadius = dp(14).toFloat()
+                            setStroke(dp(1), Color.rgb(48, 58, 75))
+                        }
+                    }
+                    val count = TextView(this).apply {
+                        text = "${versions.size} versions available from $software"
+                        textSize = 11f
+                        setTextColor(Color.rgb(170, 180, 196))
+                        setPadding(dp(2), dp(8), dp(2), dp(8))
+                    }
+                    val list = android.widget.ListView(this).apply {
+                        isFastScrollEnabled = true
+                        dividerHeight = dp(1)
+                    }
+                    val labels = versions.map { "${it.id}  •  ${it.kind}" }.toMutableList()
+                    val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+                    list.adapter = adapter
+                    list.setOnItemClickListener { _, _, position, _ ->
+                        val selected = adapter.getItem(position)?.substringBefore("  •  ").orEmpty()
+                        if (selected.isNotBlank()) {
+                            target.setText(selected)
+                            target.setSelection(target.text.length)
+                        }
+                        version = selected.ifBlank { version }
+                        // Keep the selected version label in the current download form.
+                        (list.parent as? android.view.View)?.clearFocus()
+                        versionPickerDialog?.dismiss()
+                    }
+                    content.addView(search, LinearLayout.LayoutParams(-1, dp(50)))
+                    content.addView(count)
+                    content.addView(list, LinearLayout.LayoutParams(-1, dp(390)))
+                    search.addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                            adapter.filter.filter(s)
+                        }
+                        override fun afterTextChanged(s: android.text.Editable?) = Unit
+                    })
+                    versionPickerDialog = AlertDialog.Builder(this)
+                        .setTitle("Minecraft versions · $software")
+                        .setView(content)
+                        .setNegativeButton("Close", null)
+                        .create()
+                    versionPickerDialog?.show()
+                    search.requestFocus()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    loading.dismiss()
+                    AlertDialog.Builder(this)
+                        .setTitle("Could not load versions")
+                        .setMessage("Unable to reach the $software version catalog. Check your internet connection and try again.\\n\\n${e.message}")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }.start()
     }
 
     private fun importJar() {
