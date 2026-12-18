@@ -12,7 +12,7 @@ import java.io.FileOutputStream
 
 class MinecraftServerService : Service() {
     private var process: Process? = null
-    private val logFile by lazy { File(filesDir, "server/server.log") }
+    private val logFile by lazy { File(filesDir, "servers/default/server.log") }
 
     override fun onCreate() {
         super.onCreate()
@@ -33,7 +33,8 @@ class MinecraftServerService : Service() {
         startForeground(7, notification("Starting Minecraft server…"))
         Thread {
             try {
-                val base = File(filesDir, "server")
+                // Each server profile has its own working directory, JAR, world, and config.
+                val base = File(filesDir, "servers/default")
                 val jar = File(base, "server.jar")
                 val javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21
                 val java = RuntimeInstaller.runtimePath(this, javaMajor)
