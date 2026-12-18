@@ -1,0 +1,103 @@
+name: RustMC Host Pre-release
+
+on:
+  push:
+    branches:
+      - prerelease
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rustmc-host-prerelease
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build, verify and publish beta APK
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: v0.3.0-beta.1
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK platform, build tools and NDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;27.2.12479018"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build beta APK
+        run: gradle --no-daemon clean assembleDebug
+
+      - name: Verify APK metadata and native runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          VERSION="$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" | head -n1)"
+          echo "APK version: $VERSION"
+          test "$VERSION" = "0.3.0-beta.1"
+          for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -l "$APK" | grep -q "lib/$ABI/libc++_shared.so"
+            echo "Verified libc++_shared.so for $ABI"
+          done
+          sha256sum "$APK" > "$APK.sha256"
+          cat "$APK.sha256"
+
+      - name: Upload verified beta APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustmc-host-0.3.0-beta.1
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: RustMC Host 0.3.0 Beta 1
+          prerelease: true
+          draft: false
+          make_latest: false
+          generate_release_notes: true
+          body: |
+            ## RustMC Host 0.3.0 Beta 1
+
+            First public beta candidate for the refreshed RustMC Host Android app.
+
+            ### Included
+            - Curved dark dashboard and server controls.
+            - Per-profile server configuration and isolated server files.
+            - Architecture-aware Java runtime manager.
+            - Searchable Minecraft version catalogs for Vanilla, Paper, Purpur, Fabric and Forge.
+            - Server software downloads, custom JAR import, console commands and player/TPS output parsing.
+            - Android ABI-matched libc++ runtime packaged for child Java processes.
+
+            ### Important testing notes
+            This release is **pre-release software**. GitHub Actions verifies compilation, APK packaging and bundled native runtime files. It does not prove that a Java runtime installs correctly on every Android ABI, that a Minecraft server successfully boots, or that the device accepts inbound player connections. Waydroid and physical-device testing are still required.
+
+            Install only on a test profile and back up worlds before replacing an existing installation.
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          fail_on_unmatched_files: true
