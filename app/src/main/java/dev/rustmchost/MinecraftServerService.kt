@@ -35,7 +35,8 @@ class MinecraftServerService : Service() {
             try {
                 val base = File(filesDir, "server")
                 val jar = File(base, "server.jar")
-                val javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21\n                val java = RuntimeInstaller.runtimePath(this, javaMajor)
+                val javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21
+                val java = RuntimeInstaller.runtimePath(this, javaMajor)
                 if (!jar.exists()) throw IllegalStateException("Import server.jar first")
                 if (!java.exists()) throw IllegalStateException("Install Java $javaMajor runtime first")
                 base.mkdirs()

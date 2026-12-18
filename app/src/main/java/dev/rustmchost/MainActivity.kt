@@ -9,7 +9,9 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.LinearLayout\nimport android.widget.Spinner\nimport android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
@@ -21,7 +23,8 @@ class MainActivity : Activity() {
     private var heap = "2G"
     private var port = "25565"
     private var serverName = "RustMC Server"
-    private var version = "1.21.4"\n    private var javaMajor = 21
+    private var version = "1.21.4"
+    private var javaMajor = 21
     private var eula = false
     private val serverDir by lazy { File(filesDir, "server").apply { mkdirs() } }
     private val jar by lazy { File(serverDir, "server.jar") }
@@ -30,7 +33,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         serverName = prefs.getString("name", serverName) ?: serverName
-        version = prefs.getString("version", version) ?: version\n        javaMajor = prefs.getInt("javaMajor", javaMajor)
+        version = prefs.getString("version", version) ?: version
+        javaMajor = prefs.getInt("javaMajor", javaMajor)
         heap = prefs.getString("heap", heap) ?: heap
         port = prefs.getString("port", port) ?: port
         eula = prefs.getBoolean("eula", false)
@@ -81,7 +85,8 @@ class MainActivity : Activity() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         fun field(h: String, v: String) = EditText(this).apply { hint = h; setText(v); setSingleLine(true) }
         val n = field("Server name", serverName); val ver = field("Minecraft version", version)
-        val p = field("Port 1-65535", port); val m = field("Java heap (e.g. 1G, 2G)", heap)\n        val javaPicker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, RuntimeInstaller.supportedMajors.map { "Java $it" }); setSelection(RuntimeInstaller.supportedMajors.indexOf(javaMajor).coerceAtLeast(0)) }
+        val p = field("Port 1-65535", port); val m = field("Java heap (e.g. 1G, 2G)", heap)
+        val javaPicker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, RuntimeInstaller.supportedMajors.map { "Java $it" }); setSelection(RuntimeInstaller.supportedMajors.indexOf(javaMajor).coerceAtLeast(0)) }
         val agree = CheckBox(this).apply { text = "I accept the server EULA"; isChecked = eula }
         listOf(n, ver, p, m).forEach { form.addView(it) }; form.addView(TextView(this).apply { text = "Java runtime"; setTextColor(Color.WHITE) }); form.addView(javaPicker); form.addView(agree)
         AlertDialog.Builder(this).setTitle("Server settings").setView(form)
@@ -91,7 +96,8 @@ class MainActivity : Activity() {
                     !hv.matches(Regex("[1-9][0-9]*[MG]"))) {
                     console.text = "Invalid settings: valid port and heap like 2G required"; return@setPositiveButton
                 }
-                serverName = n.text.toString().trim(); version = ver.text.toString().trim()\n                javaMajor = RuntimeInstaller.supportedMajors[javaPicker.selectedItemPosition]
+                serverName = n.text.toString().trim(); version = ver.text.toString().trim()
+                javaMajor = RuntimeInstaller.supportedMajors[javaPicker.selectedItemPosition]
                 port = pv.toString(); heap = hv; eula = agree.isChecked
                 prefs.edit().putString("name", serverName).putString("version", version)
                     .putString("port", port).putString("heap", heap).putInt("javaMajor", javaMajor).putBoolean("eula", eula).apply()
