@@ -35,9 +35,9 @@ class MinecraftServerService : Service() {
             try {
                 val base = File(filesDir, "server")
                 val jar = File(base, "server.jar")
-                val java = File(filesDir, "runtime/java-21-openjdk/bin/java")
+                val javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21\n                val java = RuntimeInstaller.runtimePath(this, javaMajor)
                 if (!jar.exists()) throw IllegalStateException("Import server.jar first")
-                if (!java.exists()) throw IllegalStateException("Install the embedded Java 21 runtime first")
+                if (!java.exists()) throw IllegalStateException("Install Java $javaMajor runtime first")
                 base.mkdirs()
                 val pb = ProcessBuilder(java.absolutePath, "-Xms256M", "-Xmx" + (intent?.getStringExtra("heap") ?: "2G"),
                     "-Djava.awt.headless=true", "-jar", jar.absolutePath, "nogui")
