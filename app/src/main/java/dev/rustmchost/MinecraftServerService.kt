@@ -29,6 +29,10 @@ class MinecraftServerService : Service() {
         when (intent?.action ?: "start") {
             "command" -> {
                 val command = intent?.getStringExtra("command")?.trim().orEmpty()
+                if (process == null) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 if (command.isNotBlank() && command.length <= 256 && !command.contains('\n') && !command.contains('\r')) {
                     sendCommand(command)
                 }
