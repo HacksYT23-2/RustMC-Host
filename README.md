@@ -14,6 +14,15 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Monitor player counts from server output. Paper and Purpur profiles also receive periodic `tps` requests and display the 1m/5m/15m results when the server reports them.
 - Runs the server in an app-owned foreground service. Only one server process is run at a time; profiles are independently stored and can be switched.
 
+## Minecraft version browser
+
+- Browse the version catalog for the selected server software instead of memorizing version IDs.
+- Vanilla uses Mojang's Java Edition manifest, including release, snapshot, old beta, and old alpha entries. A manifest entry may not have a server download published.
+- Paper and Purpur list versions with builds available from their respective projects.
+- Fabric lists supported stable and preview game versions.
+- Forge lists Minecraft versions with Forge artifacts in Forge Maven metadata.
+- The browser is searchable, displays version categories, and still allows manual version entry. Server software availability is controlled by each upstream provider.
+
 ## Java runtimes
 
 - Select Java 8, 17, 21, 22, or 25 per profile.
