@@ -25,6 +25,12 @@ android {
             jniLibs.srcDir("$buildDir/generated/jniLibs")
         }
     }
+    packaging {
+        jniLibs {
+            // Keep shared libraries extracted so ProcessBuilder's child linker can search nativeLibraryDir.
+            useLegacyPackaging = true
+        }
+    }
 }
 
 tasks.register("stageAndroidCppRuntime") {
