@@ -42,8 +42,21 @@ object RuntimeInstaller {
                     TarArchiveInputStream(xz).use { tar ->
                         var entry = tar.nextTarEntry
                         while (entry != null) {
-                            val out = File(staging, entry.name)
-                            if (!out.canonicalPath.startsWith(staging.canonicalPath + File.separator)) throw SecurityException("Unsafe archive path")
+                            // Tarballs commonly include harmless root entries like "." or "./".
+                            // Normalize those while still rejecting absolute paths and traversal.
+                            val rawName = entry.name.replace('\\', '/')
+                            var normalizedName = rawName
+                            while (normalizedName.startsWith("./")) normalizedName = normalizedName.removePrefix("./")
+                            val parts = normalizedName.split('/')
+                            if (rawName.startsWith('/') || parts.any { it == ".." }) {
+                                throw SecurityException("Unsafe archive path: ${entry.name}")
+                            }
+                            if (normalizedName.isBlank() || normalizedName == ".") {
+                                entry = tar.nextTarEntry
+                                continue
+                            }
+                            val out = File(staging, normalizedName)
+                            if (!out.canonicalPath.startsWith(staging.canonicalPath + File.separator)) throw SecurityException("Unsafe archive path: ${entry.name}")
                             when {
                                 entry.isDirectory -> out.mkdirs()
                                 entry.isSymbolicLink -> {
