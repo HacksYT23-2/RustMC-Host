@@ -5,7 +5,7 @@ android {
     defaultConfig {
         applicationId 'dev.rustmchost'
         minSdk 26
-        targetSdk 35
+        targetSdk 28  // must stay <=28: Android 10+ blocks exec() from app storage for newer targets
         versionCode 3
         versionName '0.3.0'
     }

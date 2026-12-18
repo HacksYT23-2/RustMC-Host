@@ -5,6 +5,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.Paths
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 
@@ -32,25 +34,45 @@ object RuntimeInstaller {
         val archive = File(context.cacheDir, asset)
         conn.inputStream.use { input -> FileOutputStream(archive).use { output -> input.copyTo(output) } }
         progress("Extracting Java $major runtime…")
-        BufferedInputStream(archive.inputStream()).use { raw ->
-            XZCompressorInputStream(raw).use { xz ->
-                TarArchiveInputStream(xz).use { tar ->
-                    var entry = tar.nextTarEntry
-                    while (entry != null) {
-                        val out = File(root, entry.name)
-                        if (!out.canonicalPath.startsWith(root.canonicalPath + File.separator)) throw SecurityException("Unsafe archive path")
-                        if (entry.isDirectory) out.mkdirs() else {
-                            out.parentFile?.mkdirs()
-                            FileOutputStream(out).use { tar.copyTo(it) }
-                            if (entry.name.endsWith("/bin/java")) out.setExecutable(true, true)
+        val staging = File(root, "staging-$major")
+        staging.deleteRecursively(); staging.mkdirs()
+        try {
+            BufferedInputStream(archive.inputStream()).use { raw ->
+                XZCompressorInputStream(raw).use { xz ->
+                    TarArchiveInputStream(xz).use { tar ->
+                        var entry = tar.nextTarEntry
+                        while (entry != null) {
+                            val out = File(staging, entry.name)
+                            if (!out.canonicalPath.startsWith(staging.canonicalPath + File.separator)) throw SecurityException("Unsafe archive path")
+                            when {
+                                entry.isDirectory -> out.mkdirs()
+                                entry.isSymbolicLink -> {
+                                    out.parentFile?.mkdirs()
+                                    out.delete()
+                                    Files.createSymbolicLink(out.toPath(), Paths.get(entry.linkName))
+                                }
+                                else -> {
+                                    out.parentFile?.mkdirs()
+                                    FileOutputStream(out).use { tar.copyTo(it) }
+                                    if (entry.mode and 73 != 0) out.setExecutable(true, false)
+                                }
+                            }
+                            entry = tar.nextTarEntry
                         }
-                        entry = tar.nextTarEntry
                     }
                 }
             }
+            // Locate the JRE home (the folder containing bin/java), whatever the archive's top-level layout is.
+            val home = staging.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name == "java" && it.parentFile?.name == "bin" }
+                ?.parentFile?.parentFile ?: throw IllegalStateException("Java $major archive extracted but bin/java not found")
+            val target = java.parentFile!!.parentFile!!
+            target.deleteRecursively()
+            if (!home.renameTo(target)) throw IllegalStateException("Could not move Java $major runtime into place")
+        } finally {
+            staging.deleteRecursively()
         }
         archive.delete()
-        if (!java.exists()) throw IllegalStateException("Java $major archive extracted but bin/java not found")
+        if (!java.exists()) throw IllegalStateException("Java $major runtime missing after install")
         java.setExecutable(true, true)
         progress("Java $major runtime installed")
     }
