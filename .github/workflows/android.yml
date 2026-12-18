@@ -27,6 +27,17 @@ jobs:
           gradle-version: '8.9'
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Verify packaged Android C++ runtimes
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -l "$APK" | grep -q "lib/$ABI/libc++_shared.so" || {
+              echo "Missing libc++_shared.so for $ABI in APK"
+              exit 1
+            }
+            echo "Verified libc++_shared.so for $ABI"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: rustmc-host-debug-apk
