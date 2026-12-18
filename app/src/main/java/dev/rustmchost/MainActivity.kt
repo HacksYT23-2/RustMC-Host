@@ -301,7 +301,18 @@ class MainActivity : Activity() {
     }
 
     private fun createProfile() {
-        val input = EditText(this).apply { hint = "Profile name (e.g. survival)" }
+        val input = EditText(this).apply {
+            hint = "Profile name (e.g. survival)"
+            val density = resources.displayMetrics.density
+            setPadding((16 * density).toInt(), (13 * density).toInt(), (16 * density).toInt(), (13 * density).toInt())
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(127, 139, 157))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(31, 38, 52))
+                cornerRadius = 16 * density
+                setStroke((1 * density).toInt(), Color.rgb(48, 58, 75))
+            }
+        }
         AlertDialog.Builder(this).setTitle("New server profile").setView(input)
             .setNegativeButton("Cancel", null).setPositiveButton("Create") { _, _ ->
                 val id = input.text.toString().trim().lowercase()
@@ -398,7 +409,21 @@ class MainActivity : Activity() {
 
     private fun settings() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
-        fun field(h: String, v: String) = EditText(this).apply { hint = h; setText(v); setSingleLine(true) }
+        fun field(h: String, v: String) = EditText(this).apply {
+            hint = h
+            setText(v)
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(127, 139, 157))
+            val density = resources.displayMetrics.density
+            setPadding((16 * density).toInt(), (13 * density).toInt(), (16 * density).toInt(), (13 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(31, 38, 52))
+                cornerRadius = 16 * density
+                setStroke((1 * density).toInt(), Color.rgb(48, 58, 75))
+            }
+        }
         fun spinner(items: List<String>, selected: String) = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
             setSelection(items.indexOf(selected).coerceAtLeast(0))
