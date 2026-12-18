@@ -28,7 +28,9 @@ class MainActivity : Activity() {
     private var version = "1.21.4"
     private var javaMajor = 21
     private var eula = false
-    private val serverDir by lazy { File(filesDir, "server").apply { mkdirs() } }
+    // Keep the imported server JAR and all its world/config/log files together.
+    // Current single-server profile lives at files/servers/default/.
+    private val serverDir by lazy { File(filesDir, "servers/default").apply { mkdirs() } }
     private val jar by lazy { File(serverDir, "server.jar") }
     private val handler = Handler(Looper.getMainLooper())
     private var watching = false
