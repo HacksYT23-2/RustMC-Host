@@ -151,23 +151,62 @@ class MainActivity : Activity() {
     private fun settings() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         fun field(h: String, v: String) = EditText(this).apply { hint = h; setText(v); setSingleLine(true) }
-        val n = field("Server name", serverName); val ver = field("Minecraft version", version)
-        val p = field("Port 1-65535", port); val m = field("Java heap (e.g. 1G, 2G)", heap)
-        val javaPicker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, RuntimeInstaller.supportedMajors.map { "Java $it" }); setSelection(RuntimeInstaller.supportedMajors.indexOf(javaMajor).coerceAtLeast(0)) }
+        fun spinner(items: List<String>, selected: String) = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+            setSelection(items.indexOf(selected).coerceAtLeast(0))
+        }
+        val n = field("Server name / MOTD", serverName)
+        val ver = field("Minecraft version label", version)
+        val p = field("Server port", port)
+        val xms = field("Initial heap (e.g. 512M, 1G)", prefs.getString("xms", "512M") ?: "512M")
+        val xmx = field("Maximum heap (e.g. 2G, 4G)", heap)
+        val javaOptions = field("Extra JVM flags (space-separated)", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
+        val javaPicker = spinner(RuntimeInstaller.supportedMajors.map { "Java $it" }, "Java $javaMajor")
+        val gamemode = spinner(listOf("survival", "creative", "adventure", "spectator"), prefs.getString("gamemode", "survival") ?: "survival")
+        val difficulty = spinner(listOf("peaceful", "easy", "normal", "hard"), prefs.getString("difficulty", "normal") ?: "normal")
+        val maxPlayers = field("Max players", prefs.getString("maxPlayers", "20") ?: "20")
+        val viewDistance = field("View distance (2-32)", prefs.getString("viewDistance", "10") ?: "10")
+        val simulationDistance = field("Simulation distance (2-32)", prefs.getString("simulationDistance", "10") ?: "10")
+        val onlineMode = CheckBox(this).apply { text = "Online mode (authentication)"; isChecked = prefs.getBoolean("onlineMode", true) }
+        val pvp = CheckBox(this).apply { text = "Enable PvP"; isChecked = prefs.getBoolean("pvp", true) }
+        val commandBlocks = CheckBox(this).apply { text = "Enable command blocks"; isChecked = prefs.getBoolean("commandBlocks", false) }
         val agree = CheckBox(this).apply { text = "I accept the server EULA"; isChecked = eula }
-        listOf(n, ver, p, m).forEach { form.addView(it) }; form.addView(TextView(this).apply { text = "Java runtime"; setTextColor(Color.WHITE) }); form.addView(javaPicker); form.addView(agree)
-        AlertDialog.Builder(this).setTitle("Server settings").setView(form)
+        fun heading(text: String) { form.addView(TextView(this).apply { this.text = text; textSize = 16f; setTextColor(Color.rgb(125, 175, 255)); setPadding(0, 12, 0, 4) }) }
+        heading("Server profile")
+        listOf(n, ver, p).forEach { form.addView(it) }
+        heading("Java / JVM memory")
+        form.addView(TextView(this).apply { text = "Java runtime (8/17/21/22/25)"; setTextColor(Color.WHITE) }); form.addView(javaPicker)
+        listOf(xms, xmx, javaOptions).forEach { form.addView(it) }
+        form.addView(TextView(this).apply { text = "Extra flags are passed as individual arguments. Do not include -Xms or -Xmx here."; setTextColor(Color.LTGRAY); textSize = 12f })
+        heading("Minecraft server settings")
+        form.addView(TextView(this).apply { text = "Default game mode"; setTextColor(Color.WHITE) }); form.addView(gamemode)
+        form.addView(TextView(this).apply { text = "Difficulty"; setTextColor(Color.WHITE) }); form.addView(difficulty)
+        listOf(maxPlayers, viewDistance, simulationDistance).forEach { form.addView(it) }
+        listOf(onlineMode, pvp, commandBlocks, agree).forEach { form.addView(it) }
+        AlertDialog.Builder(this).setTitle("Server settings").setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
-                val pv = p.text.toString().toIntOrNull(); val hv = m.text.toString().trim()
+                val pv = p.text.toString().toIntOrNull()
+                val players = maxPlayers.text.toString().toIntOrNull()
+                val vd = viewDistance.text.toString().toIntOrNull()
+                val sd = simulationDistance.text.toString().toIntOrNull()
+                val memoryPattern = Regex("[1-9][0-9]*(M|G)", RegexOption.IGNORE_CASE)
+                val flags = javaOptions.text.toString().trim()
                 if (n.text.isBlank() || ver.text.isBlank() || pv == null || pv !in 1..65535 ||
-                    !hv.matches(Regex("[1-9][0-9]*[MG]"))) {
-                    console.text = "Invalid settings: valid port and heap like 2G required"; return@setPositiveButton
+                    !xms.text.toString().trim().matches(memoryPattern) || !xmx.text.toString().trim().matches(memoryPattern) ||
+                    players == null || players !in 1..1000 || vd == null || vd !in 2..32 || sd == null || sd !in 2..32 ||
+                    flags.contains("-Xms") || flags.contains("-Xmx") || flags.contains("-jar") || flags.contains("\u0000")) {
+                    console.text = "Invalid settings: check port, memory, player count, distances and JVM flags"; return@setPositiveButton
                 }
                 serverName = n.text.toString().trim(); version = ver.text.toString().trim()
                 javaMajor = RuntimeInstaller.supportedMajors[javaPicker.selectedItemPosition]
-                port = pv.toString(); heap = hv; eula = agree.isChecked
-                prefs.edit().putString("name", serverName).putString("version", version)
-                    .putString("port", port).putString("heap", heap).putInt("javaMajor", javaMajor).putBoolean("eula", eula).apply()
+                port = pv.toString(); heap = xmx.text.toString().trim().uppercase(); eula = agree.isChecked
+                prefs.edit().putString("name", serverName).putString("version", version).putString("port", port)
+                    .putString("heap", heap).putString("xms", xms.text.toString().trim().uppercase())
+                    .putString("jvmFlags", flags).putInt("javaMajor", javaMajor).putBoolean("eula", eula)
+                    .putString("gamemode", gamemode.selectedItem.toString()).putString("difficulty", difficulty.selectedItem.toString())
+                    .putString("maxPlayers", players.toString()).putString("viewDistance", vd.toString())
+                    .putString("simulationDistance", sd.toString()).putBoolean("onlineMode", onlineMode.isChecked)
+                    .putBoolean("pvp", pvp.isChecked).putBoolean("commandBlocks", commandBlocks.isChecked).apply()
                 writeProperties(); refreshProfile()
             }.show()
     }
