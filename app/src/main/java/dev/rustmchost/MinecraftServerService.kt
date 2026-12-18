@@ -87,7 +87,24 @@ class MinecraftServerService : Service() {
                     args.addAll(listOf("-jar", jar.absolutePath, "nogui"))
                 }
                 logFile.appendText("\n[Host] Profile: $profileId\n[Host] Software: $software\n[Host] Java: ${java.absolutePath}\n[Host] Java major: $javaMajor\n[Host] JVM args: ${args.drop(1).joinToString(" ")}\n[Host] Working directory: ${base.absolutePath}\n")
-                process = ProcessBuilder(args).directory(base).redirectErrorStream(true).start()
+                val builder = ProcessBuilder(args).directory(base).redirectErrorStream(true)
+                val appNativeLibraryDir = applicationInfo.nativeLibraryDir
+                val libcxxRuntime = File(appNativeLibraryDir, "libc++_shared.so")
+                if (!libcxxRuntime.isFile) {
+                    throw IllegalStateException("Android C++ runtime missing from app: ${libcxxRuntime.absolutePath}. Rebuild/reinstall RustMC Host with the bundled NDK runtime.")
+                }
+                val runtimeHome = java.parentFile?.parentFile
+                    ?: throw IllegalStateException("Cannot determine Java runtime home from ${java.absolutePath}")
+                val env = builder.environment()
+                val libraryPaths = listOf(
+                    appNativeLibraryDir,
+                    File(runtimeHome, "lib").absolutePath,
+                    File(runtimeHome, "lib/server").absolutePath,
+                    env["LD_LIBRARY_PATH"]
+                ).filterNotNull().filter { it.isNotBlank() }.distinct()
+                env["LD_LIBRARY_PATH"] = libraryPaths.joinToString(File.pathSeparator)
+                logFile.appendText("[Host] Native library path: ${env["LD_LIBRARY_PATH"]}\\n")
+                process = builder.start()
                 startMonitorThread(software)
                 FileOutputStream(logFile, true).bufferedWriter().use { out ->
                     out.write("\n--- RustMC Host started ---\n")
