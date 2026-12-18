@@ -28,10 +28,12 @@ class MainActivity : Activity() {
     private var version = "1.21.4"
     private var javaMajor = 21
     private var eula = false
-    // Keep the imported server JAR and all its world/config/log files together.
-    // Current single-server profile lives at files/servers/default/.
-    private val serverDir by lazy { File(filesDir, "servers/default").apply { mkdirs() } }
-    private val jar by lazy { File(serverDir, "server.jar") }
+    private var activeProfileId = "default"
+    private val profileRegistry by lazy { getSharedPreferences("server_profiles", MODE_PRIVATE) }
+    private val prefs get() = getSharedPreferences("profile_$activeProfileId", MODE_PRIVATE)
+    // Each profile owns a separate JAR, world, properties, and console log.
+    private val serverDir get() = File(filesDir, "servers/$activeProfileId").apply { mkdirs() }
+    private val jar get() = File(serverDir, "server.jar")
     private val handler = Handler(Looper.getMainLooper())
     private var watching = false
     private var baseline = 0
@@ -57,10 +59,13 @@ class MainActivity : Activity() {
             handler.postDelayed(this, 2000)
         }
     }
-    private val prefs by lazy { getSharedPreferences("profile", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeProfileId = profileRegistry.getString("active", "default") ?: "default"
+        val knownProfiles = profileRegistry.getStringSet("ids", setOf("default"))?.toMutableSet() ?: mutableSetOf("default")
+        knownProfiles.add("default")
+        profileRegistry.edit().putStringSet("ids", knownProfiles).apply()
         serverName = prefs.getString("name", serverName) ?: serverName
         version = prefs.getString("version", version) ?: version
         javaMajor = prefs.getInt("javaMajor", javaMajor)
@@ -89,7 +94,9 @@ class MainActivity : Activity() {
         page.addView(section("SERVER PROFILE"))
         info = label("", 15f, Color.LTGRAY); page.addView(info)
         status = label("● STOPPED", 18f, Color.rgb(255, 190, 90)); page.addView(status)
+        page.addView(actionButton("🗂  Manage server profiles") { manageProfiles() })
         page.addView(actionButton("📁  Server files location") { showServerFiles() })
+        page.addView(actionButton("⬇  Download server software") { downloadServerSoftware() })
         page.addView(actionButton("📦  Import server JAR") { importJar() })
         page.addView(actionButton("☕  Install selected Java runtime") { installRuntime() })
         page.addView(actionButton("⚙️  Server settings") { settings() })
@@ -119,6 +126,34 @@ class MainActivity : Activity() {
 
     override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
     override fun onResume() { super.onResume(); if (watching) handler.postDelayed(poller, 500) }
+
+    private fun manageProfiles() {
+        val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toList()?.sorted() ?: listOf("default")
+        AlertDialog.Builder(this).setTitle("Select server profile")
+            .setItems(ids.toTypedArray()) { _, which ->
+                activeProfileId = ids[which]
+                profileRegistry.edit().putString("active", activeProfileId).apply()
+                recreate()
+            }
+            .setPositiveButton("Create profile") { _, _ -> createProfile() }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun createProfile() {
+        val input = EditText(this).apply { hint = "Profile name (e.g. survival)" }
+        AlertDialog.Builder(this).setTitle("New server profile").setView(input)
+            .setNegativeButton("Cancel", null).setPositiveButton("Create") { _, _ ->
+                val id = input.text.toString().trim().lowercase()
+                    .replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(32)
+                if (id.isBlank()) { console.text = "Enter a valid profile name."; return@setPositiveButton }
+                val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toMutableSet() ?: mutableSetOf("default")
+                if (ids.contains(id)) { console.text = "That profile already exists."; return@setPositiveButton }
+                ids.add(id)
+                profileRegistry.edit().putStringSet("ids", ids).putString("active", id).apply()
+                activeProfileId = id
+                recreate()
+            }.show()
+    }
 
     private fun showServerFiles() {
         AlertDialog.Builder(this)
@@ -247,6 +282,8 @@ class MainActivity : Activity() {
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
         writeProperties()
         val intent = Intent(this, MinecraftServerService::class.java)
+            .putExtra("profileId", activeProfileId)
+            .putExtra("software", prefs.getString("software", "CUSTOM") ?: "CUSTOM")
             .putExtra("heap", heap).putExtra("xms", prefs.getString("xms", "512M") ?: "512M")
             .putExtra("jvmFlags", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
             .putExtra("javaMajor", javaMajor)
