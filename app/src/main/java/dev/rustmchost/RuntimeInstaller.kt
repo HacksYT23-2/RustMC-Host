@@ -15,7 +15,20 @@ object RuntimeInstaller {
     val downloadableMajors = listOf(8, 17, 21, 25)
     val supportedMajors = listOf(8, 17, 21, 22, 25)
 
-    fun runtimePath(context: Context, major: Int) = File(context.filesDir, "runtime/java-$major-openjdk/bin/java")
+    // Waydroid and other x86 Android containers need x86_64 OpenJDK, not phone ARM64 builds.
+    fun runtimeArch(context: Context): String {
+        val abi = context.applicationInfo.nativeLibraryDir ?: ""
+        return when {
+            android.os.Build.SUPPORTED_ABIS.any { it == "x86_64" } || abi.contains("x86_64") -> "x86_64"
+            android.os.Build.SUPPORTED_ABIS.any { it == "x86" } || abi.contains("x86") -> "x86"
+            android.os.Build.SUPPORTED_ABIS.any { it == "arm64-v8a" } -> "aarch64"
+            android.os.Build.SUPPORTED_ABIS.any { it == "armeabi-v7a" } -> "arm"
+            else -> throw IllegalStateException("Unsupported Android CPU ABI: " + android.os.Build.SUPPORTED_ABIS.joinToString())
+        }
+    }
+
+    fun runtimePath(context: Context, major: Int) =
+        File(context.filesDir, "runtime/java-$major-${runtimeArch(context)}-openjdk/bin/java")
 
     fun install(context: Context, major: Int, progress: (String) -> Unit) {
         require(major in downloadableMajors) {
@@ -25,10 +38,12 @@ object RuntimeInstaller {
         val java = runtimePath(context, major)
         if (java.exists()) { progress("Java $major runtime already installed"); return }
         root.mkdirs()
-        val asset = "jre-$major-aarch64.tar.xz"
+        val arch = runtimeArch(context)
+        if (major == 25 && arch == "x86") throw IllegalStateException("Java 25 x86 is not published. Use Java 21 or a compatible manually imported runtime.")
+        val asset = "jre-$major-$arch.tar.xz"
         val conn = URL("$HOSTCRAFT_RELEASE/$asset").openConnection() as HttpURLConnection
         conn.connectTimeout = 20000; conn.readTimeout = 120000; conn.instanceFollowRedirects = true
-        progress("Downloading Android OpenJDK $major ARM64…")
+        progress("Downloading Android OpenJDK $major $arch…")
         conn.connect()
         if (conn.responseCode !in 200..299) throw IllegalStateException("Java $major runtime download HTTP " + conn.responseCode)
         val archive = File(context.cacheDir, asset)
