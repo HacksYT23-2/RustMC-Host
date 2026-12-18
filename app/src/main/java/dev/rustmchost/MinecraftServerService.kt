@@ -11,7 +11,8 @@ import java.io.File
 import java.io.FileOutputStream
 
 class MinecraftServerService : Service() {
-    private var process: Process? = null
+    @Volatile private var process: Process? = null
+    @Volatile private var serverThread: Thread? = null
     private val logFile by lazy { File(filesDir, "servers/default/server.log") }
 
     override fun onCreate() {
@@ -30,8 +31,12 @@ class MinecraftServerService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (serverThread?.isAlive == true) {
+            startForeground(7, notification("Minecraft server is already starting/running"))
+            return START_NOT_STICKY
+        }
         startForeground(7, notification("Starting Minecraft server…"))
-        Thread {
+        serverThread = Thread {
             try {
                 // Each server profile has its own working directory, JAR, world, and config.
                 val base = File(filesDir, "servers/default")
@@ -40,7 +45,10 @@ class MinecraftServerService : Service() {
                 val java = RuntimeInstaller.runtimePath(this, javaMajor)
                 if (!jar.exists()) throw IllegalStateException("Import server.jar first")
                 if (!java.exists()) throw IllegalStateException("Install Java $javaMajor runtime first")
+                if (!java.isFile || !java.canExecute()) throw IllegalStateException("Java binary is not executable: ${java.absolutePath}")
                 base.mkdirs()
+                logFile.parentFile?.mkdirs()
+                logFile.appendText("\\n[Host] Launching Java from ${java.absolutePath}\\n[Host] Server JAR: ${jar.absolutePath}\\n[Host] Working directory: ${base.absolutePath}\\n")
                 val pb = ProcessBuilder(java.absolutePath, "-Xms256M", "-Xmx" + (intent?.getStringExtra("heap") ?: "2G"),
                     "-Djava.awt.headless=true", "-jar", jar.absolutePath, "nogui")
                     .directory(base).redirectErrorStream(true)
@@ -54,10 +62,12 @@ class MinecraftServerService : Service() {
                 logFile.parentFile?.mkdirs()
                 logFile.appendText("\nRustMC Host launch error: " + e.message + "\n")
             } finally {
+                process = null
+                serverThread = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
-        }.start()
+        }.apply { name = "RustMC-Server-Process"; start() }
         return START_NOT_STICKY
     }
 
