@@ -77,6 +77,7 @@ class MainActivity : Activity() {
         root.addView(label("Standalone Android Minecraft server host", 14f, Color.LTGRAY))
         info = label("", 15f, Color.LTGRAY); root.addView(info)
         status = label("● STOPPED", 18f, Color.rgb(255, 190, 90)); root.addView(status)
+        root.addView(Button(this).apply { text = "Server files location"; setOnClickListener { showServerFiles() } })
         root.addView(Button(this).apply { text = "Import server JAR"; setOnClickListener { importJar() } })
         root.addView(Button(this).apply { text = "Install selected Java runtime"; setOnClickListener { installRuntime() } })
         root.addView(Button(this).apply { text = "Server settings (heap, port, EULA)"; setOnClickListener { settings() } })
@@ -103,6 +104,14 @@ class MainActivity : Activity() {
 
     override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
     override fun onResume() { super.onResume(); if (watching) handler.postDelayed(poller, 500) }
+
+    private fun showServerFiles() {
+        AlertDialog.Builder(this)
+            .setTitle("Server directory")
+            .setMessage("RustMC Host stores the active server here:\n\n${serverDir.absolutePath}\n\nThe JAR, EULA, server.properties, world, and logs are kept in this folder. The EULA file is created automatically when you save settings.")
+            .setPositiveButton("OK", null)
+            .show()
+    }
 
     private fun importJar() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -149,7 +158,7 @@ class MainActivity : Activity() {
     }
 
     private fun writeProperties() {
-        if (eula) File(serverDir, "eula.txt").writeText("eula=true\n")
+        File(serverDir, "eula.txt").writeText("eula=${eula}\n")
         File(serverDir, "server.properties").writeText("server-port=$port\nmotd=$serverName\n")
     }
 
