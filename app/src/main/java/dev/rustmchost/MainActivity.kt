@@ -466,9 +466,6 @@ class MainActivity : Activity() {
                             target.setText(selected)
                             target.setSelection(target.text.length)
                         }
-                        version = selected.ifBlank { version }
-                        // Keep the selected version label in the current download form.
-                        (list.parent as? android.view.View)?.clearFocus()
                         versionPickerDialog?.dismiss()
                     }
                     content.addView(search, LinearLayout.LayoutParams(-1, dp(50)))
@@ -494,7 +491,7 @@ class MainActivity : Activity() {
                     loading.dismiss()
                     AlertDialog.Builder(this)
                         .setTitle("Could not load versions")
-                        .setMessage("Unable to reach the $software version catalog. Check your internet connection and try again.\\n\\n${e.message}")
+                        .setMessage("Unable to reach the $software version catalog. Check your internet connection and try again.\n\n${e.message}")
                         .setPositiveButton("OK", null)
                         .show()
                 }
