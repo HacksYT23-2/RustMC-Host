@@ -73,6 +73,8 @@ class MainActivity : Activity() {
         }
         val scrollRoot = ScrollView(this).apply { isFillViewport = true }
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(4, 4, 4, 4) }
+        fun label(s: String, size: Float, color: Int = Color.WHITE) =
+            TextView(this).apply { text = s; textSize = size; setTextColor(color) }
         fun section(s: String) = label(s, 13f, Color.rgb(125, 175, 255))
         fun actionButton(title: String, accent: Int = Color.rgb(35, 48, 70), onClick: () -> Unit) =
             Button(this).apply {
@@ -82,8 +84,6 @@ class MainActivity : Activity() {
                 setOnClickListener { onClick() }
                 isAllCaps = false
             }
-        fun label(s: String, size: Float, color: Int = Color.WHITE) =
-            TextView(this).apply { text = s; textSize = size; setTextColor(color) }
         page.addView(label("RUSTMC HOST", 28f))
         page.addView(label("Minecraft Java server manager", 14f, Color.LTGRAY))
         page.addView(section("SERVER PROFILE"))
