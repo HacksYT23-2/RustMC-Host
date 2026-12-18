@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="RustMcTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#DD4652</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#0C0F16</item>
+        <item name="android:statusBarColor">#0C0F16</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:alertDialogTheme">@style/RustMcDialogTheme</item>
+    </style>
+    <style name="RustMcDialogTheme" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#F07882</item>
+        <item name="android:windowBackground">@drawable/bg_rustmc_dialog</item>
+        <item name="android:textColorPrimary">#F4F5F8</item>
+        <item name="android:textColorSecondary">#AAB4C4</item>
+    </style>
+</resources>
