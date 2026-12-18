@@ -243,7 +243,7 @@ class MainActivity : Activity() {
 
     private fun startServer() {
         if (!jar.exists()) { console.text = "Import server.jar first."; return }
-        if (!RuntimeInstaller.runtimePath(this, javaMajor).exists()) { console.text = "Install Java $javaMajor runtime first. Java 22 may need a manually supplied runtime."; return }
+        if (!RuntimeInstaller.runtimePath(this, javaMajor).exists()) { console.text = "Install Java $javaMajor runtime first. Java 22 currently requires a manually supplied Android-compatible runtime."; return }
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
         writeProperties()
         val intent = Intent(this, MinecraftServerService::class.java)
