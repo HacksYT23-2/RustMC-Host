@@ -9,11 +9,13 @@ import android.os.Build
 import android.os.IBinder
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 
 class MinecraftServerService : Service() {
     @Volatile private var process: Process? = null
     @Volatile private var serverThread: Thread? = null
-    private val logFile by lazy { File(filesDir, "servers/default/server.log") }
+    @Volatile private var monitorThread: Thread? = null
+    @Volatile private var activeLogFile: File? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -24,12 +26,22 @@ class MinecraftServerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: "start"
-        if (action == "stop") {
-            stopServer()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action ?: "start") {
+            "command" -> {
+                val command = intent?.getStringExtra("command")?.trim().orEmpty()
+                if (command.isNotBlank() && command.length <= 256 && !command.contains('\n') && !command.contains('\r')) {
+                    sendCommand(command)
+                }
+                return START_NOT_STICKY
+            }
+            "stop" -> {
+                sendCommand("stop")
+                if (process == null) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
         }
         if (serverThread?.isAlive == true) {
             startForeground(7, notification("Minecraft server is already starting/running"))
@@ -38,36 +50,58 @@ class MinecraftServerService : Service() {
         startForeground(7, notification("Starting Minecraft server…"))
         serverThread = Thread {
             try {
-                // Each server profile has its own working directory, JAR, world, and config.
-                val base = File(filesDir, "servers/default")
+                val profileId = intent?.getStringExtra("profileId") ?: "default"
+                if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) throw IllegalArgumentException("Invalid server profile")
+                val base = File(filesDir, "servers/$profileId").apply { mkdirs() }
+                val logFile = File(base, "server.log")
+                activeLogFile = logFile
                 val jar = File(base, "server.jar")
                 val javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21
                 val java = RuntimeInstaller.runtimePath(this, javaMajor)
-                if (!jar.exists()) throw IllegalStateException("Import server.jar first")
+                val software = intent?.getStringExtra("software") ?: "CUSTOM"
+                val forgeId = intent?.getStringExtra("forgeId") ?: ""
+                if (software == "FORGE") {
+                    val argsFile = File(base, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
+                    if (forgeId.isBlank() || !argsFile.isFile) throw IllegalStateException("Forge unix_args.txt missing; reinstall the Forge server")
+                } else if (!jar.exists()) {
+                    throw IllegalStateException("Server JAR missing; download or import server software")
+                }
                 if (!java.exists()) throw IllegalStateException("Install Java $javaMajor runtime first")
                 if (!java.isFile || !java.canExecute()) throw IllegalStateException("Java binary is not executable: ${java.absolutePath}")
-                base.mkdirs()
-                logFile.parentFile?.mkdirs()
+
                 val xms = intent?.getStringExtra("xms") ?: "512M"
                 val xmx = intent?.getStringExtra("heap") ?: "2G"
                 val extraFlags = (intent?.getStringExtra("jvmFlags") ?: "-XX:+UseG1GC")
                     .trim().split(Regex("\\s+")).filter { it.isNotBlank() }
                 val args = mutableListOf(java.absolutePath, "-Xms$xms", "-Xmx$xmx", "-Djava.awt.headless=true")
                 args.addAll(extraFlags)
-                args.addAll(listOf("-jar", jar.absolutePath, "nogui"))
-                logFile.appendText("\\n[Host] Java: ${java.absolutePath}\\n[Host] Java major: $javaMajor\\n[Host] JVM args: ${args.drop(1).takeWhile { it != "-jar" }.joinToString(" ")}\\n[Host] Server JAR: ${jar.absolutePath}\\n[Host] Working directory: ${base.absolutePath}\\n")
-                val pb = ProcessBuilder(args).directory(base).redirectErrorStream(true)
-                process = pb.start()
+                if (software == "FORGE") {
+                    val argsFile = File(base, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
+                    args.add("@${argsFile.absolutePath}")
+                    args.add("nogui")
+                } else {
+                    args.addAll(listOf("-jar", jar.absolutePath, "nogui"))
+                }
+                logFile.appendText("\n[Host] Profile: $profileId\n[Host] Software: $software\n[Host] Java: ${java.absolutePath}\n[Host] Java major: $javaMajor\n[Host] JVM args: ${args.drop(1).joinToString(" ")}\n[Host] Working directory: ${base.absolutePath}\n")
+                process = ProcessBuilder(args).directory(base).redirectErrorStream(true).start()
+                startMonitorThread(software)
                 FileOutputStream(logFile, true).bufferedWriter().use { out ->
                     out.write("\n--- RustMC Host started ---\n")
-                    process!!.inputStream.bufferedReader().forEachLine { line -> out.write(line); out.newLine(); out.flush() }
+                    process!!.inputStream.bufferedReader().forEachLine { line ->
+                        out.write(line); out.newLine(); out.flush()
+                    }
                     out.write("--- Server process exited: " + process!!.waitFor() + " ---\n")
                 }
             } catch (e: Exception) {
-                logFile.parentFile?.mkdirs()
-                logFile.appendText("\nRustMC Host launch error: " + e.message + "\n")
+                activeLogFile?.let { log ->
+                    log.parentFile?.mkdirs()
+                    log.appendText("\nRustMC Host launch error: ${e.message}\n")
+                }
             } finally {
+                monitorThread?.interrupt()
+                monitorThread = null
                 process = null
+                activeLogFile = null
                 serverThread = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -76,9 +110,38 @@ class MinecraftServerService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun sendCommand(command: String) {
+        try {
+            val running = process ?: return
+            if (!running.isAlive) return
+            running.outputStream.write((command + "\n").toByteArray(Charsets.UTF_8))
+            running.outputStream.flush()
+        } catch (_: Exception) { }
+    }
+
+    private fun startMonitorThread(software: String) {
+        monitorThread?.interrupt()
+        monitorThread = Thread {
+            try {
+                while (process?.isAlive == true) {
+                    Thread.sleep(30000)
+                    if (process?.isAlive != true) break
+                    sendCommand("list")
+                    if (software == "PAPER" || software == "PURPUR") sendCommand("tps")
+                }
+            } catch (_: InterruptedException) { }
+        }.apply { name = "RustMC-Monitor"; isDaemon = true; start() }
+    }
+
     private fun stopServer() {
-        try { process?.destroy() } catch (_: Exception) {}
-        try { if (process?.isAlive == true) process?.destroyForcibly() } catch (_: Exception) {}
+        sendCommand("stop")
+        try {
+            val running = process
+            if (running != null && !running.waitFor(6, TimeUnit.SECONDS)) running.destroy()
+            if (running?.isAlive == true) running.destroyForcibly()
+        } catch (_: Exception) {
+            try { process?.destroyForcibly() } catch (_: Exception) { }
+        }
     }
 
     private fun notification(message: String): Notification {
