@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         page.addView(softwareRow)
         val setupRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(setupRow,
-            actionButton("Java runtime") { installRuntime() },
+            actionButton("Java runtimes") { installRuntime() },
             actionButton("Settings") { settings() })
         page.addView(setupRow)
 
@@ -503,15 +503,152 @@ class MainActivity : Activity() {
     }
 
     private fun installRuntime() {
-        status.text = "● INSTALLING JAVA $javaMajor"
-        Thread {
-            try {
-                RuntimeInstaller.install(this, javaMajor) { message -> runOnUiThread { console.text = message } }
-                runOnUiThread { status.text = "● JAVA $javaMajor READY" }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "● RUNTIME INSTALL FAILED"; console.text = "Runtime error: " + e.message }
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val architecture = RuntimeInstaller.runtimeArch(this)
+        val majors = RuntimeInstaller.supportedMajors
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+        }
+        val architectureLabel = when (architecture) {
+            "aarch64" -> "aarch64 · ARM64"
+            "arm" -> "arm · 32-bit ARM"
+            "x86_64" -> "x86_64 · 64-bit Intel/AMD"
+            "x86" -> "x86 · 32-bit Intel"
+            else -> architecture
+        }
+        val architectureCard = TextView(this).apply {
+            text = "DEVICE RUNTIME ARCHITECTURE\\n$architectureLabel"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(35, 27, 37))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(92, 47, 57))
             }
-        }.start()
+        }
+        form.addView(architectureCard, LinearLayout.LayoutParams(-1, -2))
+        form.addView(TextView(this).apply {
+            text = "Choose the Java version for this server profile. RustMC Host downloads the matching Android runtime for the detected CPU architecture."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(12), 0, dp(12))
+        })
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                majors.map { major -> if (major == 22) "Java 22 · manual runtime" else "Java $major" }
+            )
+            setSelection(majors.indexOf(javaMajor).coerceAtLeast(0))
+        }
+        val runtimeStatus = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(170, 180, 196))
+            setPadding(dp(2), dp(12), dp(2), dp(8))
+        }
+        fun selectedMajor() = majors[picker.selectedItemPosition.coerceIn(0, majors.lastIndex)]
+        fun refreshRuntimeStatus() {
+            val major = selectedMajor()
+            val java = RuntimeInstaller.runtimePath(this, major)
+            val installed = java.isFile && java.canExecute()
+            runtimeStatus.text = when {
+                installed -> "● Installed and executable\\n${java.absolutePath}"
+                major == 22 -> "Manual only. Put an Android-compatible Java 22 runtime at:\\n${java.parentFile?.parentFile?.absolutePath}"
+                else -> "Not installed. Select Install & select to download Java $major for $architecture."
+            }
+        }
+        picker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?,
+                view: android.view.View?,
+                position: Int,
+                id: Long
+            ) = refreshRuntimeStatus()
+        }
+        form.addView(TextView(this).apply {
+            text = "JAVA VERSION"
+            textSize = 10f
+            setTextColor(Color.rgb(170, 180, 196))
+            setPadding(dp(2), dp(12), 0, dp(4))
+        })
+        form.addView(picker, LinearLayout.LayoutParams(-1, -2))
+        form.addView(runtimeStatus)
+        form.addView(TextView(this).apply {
+            text = "Java 22 is available for manually supplied Android-compatible runtimes. Downloadable versions are Java 8, 17, 21 and 25."
+            textSize = 11f
+            setTextColor(Color.rgb(145, 155, 171))
+            setPadding(dp(2), dp(6), dp(2), 0)
+        })
+        refreshRuntimeStatus()
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Java runtime manager")
+            .setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Use installed", null)
+            .setPositiveButton("Install & select", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val major = selectedMajor()
+                val java = RuntimeInstaller.runtimePath(this, major)
+                if (!java.isFile || !java.canExecute()) {
+                    runtimeStatus.text = "Java $major is not installed. Install it first."
+                    return@setOnClickListener
+                }
+                javaMajor = major
+                prefs.edit().putInt("javaMajor", major).apply()
+                refreshProfile()
+                status.text = "● JAVA $major SELECTED"
+                runtimeStatus.text = "● Java $major is now selected for profile $activeProfileId."
+            }
+            val installButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            installButton.setOnClickListener {
+                val major = selectedMajor()
+                val java = RuntimeInstaller.runtimePath(this, major)
+                if (major == 22) {
+                    runtimeStatus.text = "Java 22 is manual-only. Import an Android-compatible runtime to:\\n${java.parentFile?.parentFile?.absolutePath}"
+                    return@setOnClickListener
+                }
+                installButton.isEnabled = false
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = false
+                runtimeStatus.text = "Downloading and installing Java $major ($architecture)…"
+                status.text = "● INSTALLING JAVA $major"
+                Thread {
+                    try {
+                        RuntimeInstaller.install(this, major) { message ->
+                            runOnUiThread {
+                                console.text = message
+                                runtimeStatus.text = message
+                            }
+                        }
+                        runOnUiThread {
+                            javaMajor = major
+                            prefs.edit().putInt("javaMajor", major).apply()
+                            refreshProfile()
+                            status.text = "● JAVA $major READY"
+                            runtimeStatus.text = "● Java $major ($architecture) installed and selected for this profile.\\n${RuntimeInstaller.runtimePath(this, major).absolutePath}"
+                            installButton.isEnabled = true
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            status.text = "● RUNTIME INSTALL FAILED"
+                            runtimeStatus.text = "Install failed: ${e.message}"
+                            console.text = "Runtime error: ${e.message}"
+                            installButton.isEnabled = true
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                        }
+                    }
+                }.start()
+            }
+        }
+        dialog.show()
     }
 
     private fun startServer() {
