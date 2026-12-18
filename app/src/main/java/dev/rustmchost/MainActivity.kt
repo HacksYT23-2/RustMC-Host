@@ -392,10 +392,10 @@ class MainActivity : Activity() {
     }
 
     private fun updateMetrics(logText: String) {
-        val playerRegex = Regex("""There are (\\d+) of a max of (\\d+) players online""")
+        val playerRegex = Regex("""There are (\d+) of a max of (\d+) players online""")
         val playerMatch = playerRegex.findAll(logText).lastOrNull()
         val players = playerMatch?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: "--"
-        val tpsRegex = Regex("""TPS from last 1m, 5m, 15m:\\s*([0-9.]+),\\s*([0-9.]+),\\s*([0-9.]+)""")
+        val tpsRegex = Regex("""TPS from last 1m, 5m, 15m:\s*([0-9.]+),\s*([0-9.]+),\s*([0-9.]+)""")
         val tpsMatch = tpsRegex.findAll(logText).lastOrNull()
         val tps = tpsMatch?.let { "${it.groupValues[1]} / ${it.groupValues[2]} / ${it.groupValues[3]}" }
             ?: if (prefs.getString("software", "CUSTOM") in listOf("PAPER", "PURPUR")) "waiting for /tps" else "not provided by this server"
