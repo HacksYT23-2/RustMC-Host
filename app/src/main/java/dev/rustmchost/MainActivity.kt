@@ -68,26 +68,41 @@ class MainActivity : Activity() {
         port = prefs.getString("port", port) ?: port
         eula = prefs.getBoolean("eula", false)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24)
-            setBackgroundColor(Color.rgb(15, 19, 27))
+            orientation = LinearLayout.VERTICAL; setPadding(20, 20, 20, 20)
+            setBackgroundColor(Color.rgb(12, 16, 25))
         }
+        val scrollRoot = ScrollView(this).apply { isFillViewport = true }
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(4, 4, 4, 4) }
+        fun section(s: String) = label(s, 13f, Color.rgb(125, 175, 255))
+        fun actionButton(title: String, accent: Int = Color.rgb(35, 48, 70), onClick: () -> Unit) =
+            Button(this).apply {
+                text = title
+                setTextColor(Color.WHITE)
+                setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent))
+                setOnClickListener { onClick() }
+                isAllCaps = false
+            }
         fun label(s: String, size: Float, color: Int = Color.WHITE) =
             TextView(this).apply { text = s; textSize = size; setTextColor(color) }
-        root.addView(label("RustMC Host", 28f))
-        root.addView(label("Standalone Android Minecraft server host", 14f, Color.LTGRAY))
-        info = label("", 15f, Color.LTGRAY); root.addView(info)
-        status = label("● STOPPED", 18f, Color.rgb(255, 190, 90)); root.addView(status)
-        root.addView(Button(this).apply { text = "Server files location"; setOnClickListener { showServerFiles() } })
-        root.addView(Button(this).apply { text = "Import server JAR"; setOnClickListener { importJar() } })
-        root.addView(Button(this).apply { text = "Install selected Java runtime"; setOnClickListener { installRuntime() } })
-        root.addView(Button(this).apply { text = "Server settings (heap, port, EULA)"; setOnClickListener { settings() } })
-        root.addView(Button(this).apply { text = "Start server"; setOnClickListener { startServer() } })
-        root.addView(Button(this).apply { text = "Stop server"; setOnClickListener { stopServer() } })
-        root.addView(Button(this).apply { text = "Refresh console log"; setOnClickListener { refreshLog() } })
-        root.addView(label("Console output", 20f))
-        console = label("No server output yet. Import a server JAR and install the runtime to begin.", 13f, Color.LTGRAY)
-        root.addView(ScrollView(this).apply { addView(console) },
+        page.addView(label("RUSTMC HOST", 28f))
+        page.addView(label("Minecraft Java server manager", 14f, Color.LTGRAY))
+        page.addView(section("SERVER PROFILE"))
+        info = label("", 15f, Color.LTGRAY); page.addView(info)
+        status = label("● STOPPED", 18f, Color.rgb(255, 190, 90)); page.addView(status)
+        page.addView(actionButton("📁  Server files location") { showServerFiles() })
+        page.addView(actionButton("📦  Import server JAR") { importJar() })
+        page.addView(actionButton("☕  Install selected Java runtime") { installRuntime() })
+        page.addView(actionButton("⚙️  Server settings") { settings() })
+        page.addView(actionButton("▶  Start server", Color.rgb(25, 115, 75)) { startServer() })
+        page.addView(actionButton("■  Stop server", Color.rgb(130, 45, 50)) { stopServer() })
+        page.addView(actionButton("↻  Refresh console log") { refreshLog() })
+        page.addView(section("LIVE CONSOLE"))
+        console = label("No server output yet. Import a server JAR and install Java to begin.", 13f, Color.LTGRAY)
+        console.setTextIsSelectable(true)
+        page.addView(ScrollView(this).apply { addView(console) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        scrollRoot.addView(page)
+        root.addView(scrollRoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.setOnApplyWindowInsetsListener { v, insets ->
             @Suppress("DEPRECATION")
             v.setPadding(24 + insets.systemWindowInsetLeft, 24 + insets.systemWindowInsetTop,
