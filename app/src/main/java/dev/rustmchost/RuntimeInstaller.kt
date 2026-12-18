@@ -1,5 +1,4 @@
 package dev.rustmchost
-
 import android.content.Context
 import java.io.BufferedInputStream
 import java.io.File
@@ -10,23 +9,29 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 
 object RuntimeInstaller {
-    const val RUNTIME_URL = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre21/jre21-android-arm64.tar.xz"
+    private const val HOSTCRAFT_RELEASE = "https://github.com/Project-crafting/openjdk-android-hostcraft/releases/latest/download"
+    val downloadableMajors = listOf(8, 17, 21, 25)
+    val supportedMajors = listOf(8, 17, 21, 22, 25)
 
-    fun install(context: Context, progress: (String) -> Unit) {
+    fun runtimePath(context: Context, major: Int) = File(context.filesDir, "runtime/java-$major-openjdk/bin/java")
+
+    fun install(context: Context, major: Int, progress: (String) -> Unit) {
+        require(major in downloadableMajors) {
+            "Java $major Android runtime download is not currently published. Import a compatible runtime into files/runtime/java-$major-openjdk/ instead."
+        }
         val root = File(context.filesDir, "runtime")
-        val java = File(root, "java-21-openjdk/bin/java")
-        if (java.exists()) { progress("Java 21 runtime already installed"); return }
+        val java = runtimePath(context, major)
+        if (java.exists()) { progress("Java $major runtime already installed"); return }
         root.mkdirs()
-        val archive = File(context.cacheDir, "jre21-arm64.tar.xz")
-        progress("Downloading Android OpenJDK 21 (~27 MB)…")
-        val conn = URL(RUNTIME_URL).openConnection() as HttpURLConnection
-        conn.connectTimeout = 20000
-        conn.readTimeout = 60000
-        conn.instanceFollowRedirects = true
+        val asset = "jre-$major-aarch64.tar.xz"
+        val conn = URL("$HOSTCRAFT_RELEASE/$asset").openConnection() as HttpURLConnection
+        conn.connectTimeout = 20000; conn.readTimeout = 120000; conn.instanceFollowRedirects = true
+        progress("Downloading Android OpenJDK $major ARM64…")
         conn.connect()
-        if (conn.responseCode !in 200..299) throw IllegalStateException("Runtime download HTTP " + conn.responseCode)
+        if (conn.responseCode !in 200..299) throw IllegalStateException("Java $major runtime download HTTP " + conn.responseCode)
+        val archive = File(context.cacheDir, asset)
         conn.inputStream.use { input -> FileOutputStream(archive).use { output -> input.copyTo(output) } }
-        progress("Extracting runtime files…")
+        progress("Extracting Java $major runtime…")
         BufferedInputStream(archive.inputStream()).use { raw ->
             XZCompressorInputStream(raw).use { xz ->
                 TarArchiveInputStream(xz).use { tar ->
@@ -45,8 +50,8 @@ object RuntimeInstaller {
             }
         }
         archive.delete()
-        if (!java.exists()) throw IllegalStateException("Archive extracted but bin/java not found")
+        if (!java.exists()) throw IllegalStateException("Java $major archive extracted but bin/java not found")
         java.setExecutable(true, true)
-        progress("Java 21 runtime installed")
+        progress("Java $major runtime installed")
     }
 }
