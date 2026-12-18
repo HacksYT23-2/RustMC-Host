@@ -163,6 +163,57 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun downloadServerSoftware() {
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
+        val kinds = listOf("Vanilla", "Paper", "Purpur", "Fabric", "Forge")
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, kinds)
+        }
+        val mcVersion = EditText(this).apply {
+            hint = "Minecraft version (e.g. 1.21.4)"
+            setText(version)
+            setSingleLine(true)
+        }
+        val forgeBuild = EditText(this).apply {
+            hint = "Forge build (e.g. 47.4.0, Forge only)"
+            setSingleLine(true)
+        }
+        form.addView(TextView(this).apply { text = "Server software"; setTextColor(Color.WHITE) })
+        form.addView(picker); form.addView(mcVersion); form.addView(forgeBuild)
+        AlertDialog.Builder(this).setTitle("Download server software").setView(form)
+            .setNegativeButton("Cancel", null).setPositiveButton("Install") { _, _ ->
+                val type = kinds[picker.selectedItemPosition].uppercase()
+                val gameVersion = mcVersion.text.toString().trim()
+                if (gameVersion.isBlank()) { console.text = "Enter a Minecraft version."; return@setPositiveButton }
+                val javaPath = RuntimeInstaller.runtimePath(this, javaMajor)
+                if (type == "FORGE" && !javaPath.exists()) {
+                    console.text = "Install Java $javaMajor first. Forge installation runs its installer using this runtime."
+                    return@setPositiveButton
+                }
+                status.text = "● INSTALLING $type"
+                console.text = "Preparing $type $gameVersion…"
+                Thread {
+                    try {
+                        val result = ServerSoftwareInstaller.install(
+                            this, type, gameVersion, forgeBuild.text.toString().trim(),
+                            serverDir, if (type == "FORGE") javaPath else null
+                        ) { message -> runOnUiThread { console.text = message } }
+                        runOnUiThread {
+                            version = result.minecraftVersion
+                            prefs.edit().putString("software", result.software)
+                                .putString("forgeId", result.forgeId ?: "").putString("version", version).apply()
+                            writeProperties()
+                            status.text = "● $type INSTALLED"
+                            refreshProfile()
+                            console.text = "$type $version installed in ${serverDir.absolutePath}"
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Server software error: ${e.message}" }
+                    }
+                }.start()
+            }.show()
+    }
+
     private fun importJar() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
@@ -178,6 +229,7 @@ class MainActivity : Activity() {
                 jar.outputStream().use { output -> input.copyTo(output) }
             } ?: throw IllegalStateException("Could not open selected JAR")
             writeProperties()
+            prefs.edit().putString("software", "CUSTOM").putString("forgeId", "").apply()
             status.text = "● JAR IMPORTED"
             console.text = "Imported server.jar to app-private storage: " + serverDir.absolutePath
         } catch (e: Exception) { console.text = "Import failed: " + e.message }
@@ -277,13 +329,18 @@ class MainActivity : Activity() {
     }
 
     private fun startServer() {
-        if (!jar.exists()) { console.text = "Import server.jar first."; return }
+        val selectedSoftware = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
+        val forgeId = prefs.getString("forgeId", "") ?: ""
+        val forgeArgs = File(serverDir, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
+        if (selectedSoftware == "FORGE") {
+            if (forgeId.isBlank() || !forgeArgs.isFile) { console.text = "Forge server installation is incomplete. Reinstall Forge."; return }
+        } else if (!jar.exists()) { console.text = "Download server software or import a server JAR first."; return }
         if (!RuntimeInstaller.runtimePath(this, javaMajor).exists()) { console.text = "Install Java $javaMajor runtime first. Java 22 currently requires a manually supplied Android-compatible runtime."; return }
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
         writeProperties()
         val intent = Intent(this, MinecraftServerService::class.java)
             .putExtra("profileId", activeProfileId)
-            .putExtra("software", prefs.getString("software", "CUSTOM") ?: "CUSTOM")
+            .putExtra("software", selectedSoftware).putExtra("forgeId", forgeId)
             .putExtra("heap", heap).putExtra("xms", prefs.getString("xms", "512M") ?: "512M")
             .putExtra("jvmFlags", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
             .putExtra("javaMajor", javaMajor)
