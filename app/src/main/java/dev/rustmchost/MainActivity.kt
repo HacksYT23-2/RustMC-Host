@@ -1444,8 +1444,21 @@ class MainActivity : Activity() {
                     runOnUiThread { console.text = message }
                 }
 
-                // Write the chosen server distribution and version into profile settings before switching directories.
+                // Preserve pack server.properties overrides, changing only the selected world name.
+                val properties = File(staging, "server.properties")
                 val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+                val levelName = profilePrefs.getString("levelName", "world") ?: "world"
+                val propertyLines = if (properties.isFile) properties.readText().lines() else emptyList()
+                properties.writeText(
+                    propertyLines.filterNot { it.startsWith("level-name=") }
+                        .plus("level-name=" + levelName)
+                        .joinToString("\n", postfix = "\n")
+                )
+                File(staging, "eula.txt").writeText("eula=false\n")
+
+                // Replace the profile directory only after every download, hash and loader install passed.
+                commitModpackStaging(staging)
+                staging = null
                 profilePrefs.edit()
                     .putString("software", software)
                     .putString("forgeId", serverInstallResult.forgeId ?: "")
@@ -1453,23 +1466,6 @@ class MainActivity : Activity() {
                     .putInt("javaMajor", requiredJava)
                     .putBoolean("eula", false)
                     .apply()
-                val properties = File(staging, "server.properties")
-                val previousProperties = File(profileRoot, "server.properties")
-                if (previousProperties.isFile) {
-                    val text = previousProperties.readText()
-                    val levelName = profilePrefs.getString("levelName", "world") ?: "world"
-                    val updated = text.lines()
-                        .filterNot { it.startsWith("level-name=") }
-                        .plus("level-name=" + levelName)
-                        .joinToString("\n", postfix = "\n")
-                    properties.writeText(updated)
-                } else {
-                    properties.writeText("level-name=" + (profilePrefs.getString("levelName", "world") ?: "world") + "\n")
-                }
-                File(staging, "eula.txt").writeText("eula=false\n")
-
-                commitModpackStaging(staging)
-                staging = null
                 runOnUiThread {
                     version = metadata.minecraftVersion
                     javaMajor = requiredJava
