@@ -1248,7 +1248,7 @@ class MainActivity : Activity() {
         loading.show()
         Thread {
             try {
-                val versions = ModrinthClient.versions(project, gameVersion, if (projectType == "plugin") "" else loader)
+                val versions = ModrinthClient.versions(project, gameVersion, if (projectType == "plugin" || projectType == "modpack") "" else loader)
                 runOnUiThread {
                     loading.dismiss()
                     if (versions.isEmpty()) {
@@ -1290,11 +1290,14 @@ class MainActivity : Activity() {
     }
 
     private fun downloadModrinthFile(projectType: String, selected: ModrinthClient.FileVersion) {
+        if (projectType == "modpack") {
+            installModrinthModpack(selected)
+            return
+        }
         val software = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val destination = when (projectType) {
             "plugin" -> File(serverDir, "plugins")
             "mod" -> File(serverDir, "mods")
-            "modpack" -> File(serverDir, "modpacks")
             "datapack" -> File(serverDir, "world/datapacks")
             else -> File(serverDir, "resourcepacks")
         }
@@ -1305,7 +1308,6 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     status.text = "● CONTENT DOWNLOADED"
                     val note = when (projectType) {
-                        "modpack" -> "The .mrpack file was saved in modpacks. Modpack server-side dependencies are not installed automatically yet."
                         "resourcepack" -> "Saved in resourcepacks. Configure the resource-pack URL in server.properties to distribute it to players."
                         "mod" -> if (software in listOf("FABRIC", "FORGE")) "Restart the server to load this mod." else "A compatible mod loader is required before this mod can load."
                         else -> "Restart the server to load this content."
@@ -1314,6 +1316,100 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Modrinth download failed: " + e.message }
+            }
+        }.start()
+    }
+
+    private fun installModrinthModpack(selected: ModrinthClient.FileVersion) {
+        if (!ensureWorldServerStopped()) return
+        if (!selected.fileName.endsWith(".mrpack", true)) {
+            console.text = "The selected Modrinth project file is not a .mrpack archive."
+            return
+        }
+        status.text = "● DOWNLOADING MODPACK"
+        Thread {
+            var archive: File? = null
+            try {
+                val destination = File(serverDir, "modpacks")
+                archive = ModrinthClient.download(selected, destination)
+                val metadata = ModrinthModpackInstaller.inspect(archive)
+                val software = when (metadata.loaderId) {
+                    "fabric-loader" -> "FABRIC"
+                    "forge" -> "FORGE"
+                    else -> throw IllegalStateException("Unsupported modpack loader: " + metadata.loaderId)
+                }
+                val javaMajor = recommendedJavaMajor(metadata.minecraftVersion)
+                    ?: throw IllegalStateException("Could not choose Java for Minecraft " + metadata.minecraftVersion)
+                if (javaMajor !in RuntimeInstaller.downloadableMajors) {
+                    throw IllegalStateException(
+                        "The pack recommends Java " + javaMajor +
+                            ", but no automatic Android runtime is published for this version. Install a compatible runtime manually."
+                    )
+                }
+
+                val existingFiles = serverDir.listFiles()?.any { it != destination } ?: false
+                val safetyBackup = if (existingFiles) {
+                    runOnUiThread { console.text = "Creating a safety backup before installing " + metadata.name + "…" }
+                    WorldBackupManager.createBackup(this, activeProfileId)
+                } else null
+
+                val javaBinary = RuntimeInstaller.runtimePath(this, javaMajor)
+                if (!javaBinary.isFile || !javaBinary.canExecute()) {
+                    runOnUiThread { console.text = "Installing Java " + javaMajor + " for modpack…" }
+                    RuntimeInstaller.install(this, javaMajor) { message ->
+                        runOnUiThread { console.text = message }
+                    }
+                }
+                val selectedJava = RuntimeInstaller.runtimePath(this, javaMajor)
+                if (!selectedJava.isFile || !selectedJava.canExecute()) {
+                    throw IllegalStateException("Java " + javaMajor + " runtime did not install correctly.")
+                }
+
+                val installResult = if (software == "FABRIC") {
+                    ServerSoftwareInstaller.installFabricWithLoaderVersion(
+                        metadata.minecraftVersion, metadata.loaderVersion, serverDir
+                    ) { message -> runOnUiThread { console.text = message } }
+                } else {
+                    ServerSoftwareInstaller.install(
+                        this, "FORGE", metadata.minecraftVersion, metadata.loaderVersion,
+                        serverDir, selectedJava
+                    ) { message -> runOnUiThread { console.text = message } }
+                }
+
+                val result = ModrinthModpackInstaller.install(this, archive, serverDir) { message ->
+                    runOnUiThread { console.text = message }
+                }
+
+                runOnUiThread {
+                    version = result.minecraftVersion
+                    this.javaMajor = javaMajor
+                    eula = false
+                    prefs.edit()
+                        .putString("software", software)
+                        .putString("forgeId", installResult.forgeId ?: "")
+                        .putString("version", version)
+                        .putInt("javaMajor", javaMajor)
+                        .putBoolean("eula", false)
+                        .putString("levelName", prefs.getString("levelName", "world") ?: "world")
+                        .apply()
+                    writeProperties()
+                    status.text = "● MODPACK INSTALLED"
+                    refreshProfile()
+                    console.text =
+                        "Installed " + result.packName + "\nMinecraft " + result.minecraftVersion +
+                            " · " + result.loaderId + " " + result.loaderVersion +
+                            "\nServer files installed: " + result.installedFiles +
+                            "\nClient-only files skipped: " + result.clientOnlySkipped +
+                            "\nOptional files skipped: " + result.optionalSkipped +
+                            "\nEULA acceptance was reset. Review and accept it in Settings before starting." +
+                            if (safetyBackup != null) "\nSafety backup: " + safetyBackup.name else ""
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "● MODPACK INSTALL FAILED"
+                    console.text = "Modpack installation failed: " + e.message +
+                        (if (archive != null) "\nDownloaded archive retained at " + archive.absolutePath else "")
+                }
             }
         }.start()
     }
