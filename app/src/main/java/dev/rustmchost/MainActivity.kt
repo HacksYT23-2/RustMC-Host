@@ -1586,7 +1586,7 @@ class MainActivity : Activity() {
                     return Pair("No active child process detected", "Unavailable")
                 }
                 val markerText = marker.readText()
-                val pid = Regex("""pid=(\d+)""").find(markerText)?.groupValues?.get(1)?.toLongOrNull()
+                val pid = Regex("""pid=(\d+)""").find(markerText)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0L }
                     ?: return Pair("PID not published by the server service", "Unavailable")
                 val statusFile = File("/proc/$pid/status")
                 val statFile = File("/proc/$pid/stat")
@@ -1600,13 +1600,13 @@ class MainActivity : Activity() {
                 val statText = statFile.readText()
                 val closeParen = statText.lastIndexOf(')')
                 if (closeParen < 0) return Pair("PID $pid · RSS $rssText", "Unavailable")
-                val fields = statText.substring(closeParen + 1).trim().split(Regex("\s+"))
+                val fields = statText.substring(closeParen + 1).trim().split(Regex("""\s+"""))
                 val userTicks = fields.getOrNull(11)?.toLongOrNull()
                 val systemTicks = fields.getOrNull(12)?.toLongOrNull()
                 val processTicks = if (userTicks != null && systemTicks != null) userTicks + systemTicks else null
                 val totalTicks = try {
                     val cpuLine = File("/proc/stat").useLines { it.firstOrNull() }.orEmpty()
-                    cpuLine.trim().split(Regex("\s+")).drop(1).mapNotNull { it.toLongOrNull() }.sum()
+                    cpuLine.trim().split(Regex("""\s+""")).drop(1).mapNotNull { it.toLongOrNull() }.sum()
                 } catch (_: Exception) { 0L }
                 val previous = previousChildCpu
                 val cpuPercent = if (processTicks != null && totalTicks > 0 && previous != null &&
