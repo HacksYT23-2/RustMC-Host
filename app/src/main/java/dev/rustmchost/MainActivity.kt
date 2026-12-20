@@ -309,7 +309,82 @@ class MainActivity : Activity() {
                 recreate()
             }
             .setPositiveButton("Create profile") { _, _ -> createProfile() }
+            .setNeutralButton("Clone active") { _, _ -> cloneActiveProfile() }
             .setNegativeButton("Close", null).show()
+    }
+
+    private fun cloneActiveProfile() {
+        if (status.text.toString().contains("RUNNING") || status.text.toString().contains("STARTING")) {
+            AlertDialog.Builder(this).setTitle("Stop the server first")
+                .setMessage("Stop the active server before cloning so the world files are not copied while Minecraft is writing them.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val input = EditText(this).apply {
+            hint = "New profile name"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+        }
+        AlertDialog.Builder(this).setTitle("Clone profile " + activeProfileId).setView(input)
+            .setNegativeButton("Cancel", null).setPositiveButton("Clone") { _, _ ->
+                val id = input.text.toString().trim().lowercase()
+                    .replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(32)
+                val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toMutableSet() ?: mutableSetOf("default")
+                if (id.isBlank() || ids.contains(id)) {
+                    console.text = "Enter a new profile name that is not already in use."
+                    return@setPositiveButton
+                }
+                status.text = "● CLONING PROFILE"
+                Thread {
+                    try {
+                        val source = serverDir
+                        val destination = File(filesDir, "servers/" + id)
+                        if (destination.exists()) throw IllegalStateException("Destination profile already exists")
+                        if (!destination.mkdirs()) throw IllegalStateException("Could not create destination profile")
+                        source.walkTopDown().forEach { item ->
+                            if (item == source) return@forEach
+                            val relative = item.relativeTo(source)
+                            if (relative.split(File.separator).any { it.startsWith(".restore-staging-") } ||
+                                item.name == "server.log" || item.name.endsWith(".part") ||
+                                java.nio.file.Files.isSymbolicLink(item.toPath())) return@forEach
+                            val target = File(destination, relative.path)
+                            if (item.isDirectory) target.mkdirs()
+                            else {
+                                target.parentFile?.mkdirs()
+                                item.inputStream().use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                            }
+                        }
+                        val newPrefs = getSharedPreferences("profile_" + id, MODE_PRIVATE)
+                        val editor = newPrefs.edit()
+                        prefs.all.forEach { (key, value) ->
+                            when (value) {
+                                is String -> editor.putString(key, value)
+                                is Boolean -> editor.putBoolean(key, value)
+                                is Int -> editor.putInt(key, value)
+                                is Long -> editor.putLong(key, value)
+                                is Float -> editor.putFloat(key, value)
+                                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                            }
+                        }
+                        editor.putString("name", (prefs.getString("name", serverName) ?: serverName) + " Copy")
+                        editor.putBoolean("autoBackup", false)
+                        editor.apply()
+                        runOnUiThread {
+                            ids.add(id)
+                            profileRegistry.edit().putStringSet("ids", ids).putString("active", id).apply()
+                            activeProfileId = id
+                            status.text = "● PROFILE CLONED"
+                            recreate()
+                        }
+                    } catch (e: Exception) {
+                        File(filesDir, "servers/" + id).deleteRecursively()
+                        runOnUiThread {
+                            status.text = "● CLONE FAILED"
+                            console.text = "Profile clone failed: " + e.message
+                        }
+                    }
+                }.start()
+            }.show()
     }
 
     private fun createProfile() {
@@ -1016,13 +1091,30 @@ class MainActivity : Activity() {
             if (text.isBlank()) "No server log found. Start the server to collect diagnostic output."
             else "No known crash signature found. Review the end of the server log below.\n\n" + text.takeLast(2500)
         } else findings.joinToString("\n")
+        val addresses = try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            if (interfaces == null) emptyList() else java.util.Collections.list(interfaces)
+                .flatMap { network -> java.util.Collections.list(network.inetAddresses).filterNot { it.isLoopbackAddress || it.isLinkLocalAddress }.map { network.name + ": " + it.hostAddress } }
+                .distinct()
+        } catch (_: Exception) { emptyList() }
+        val portNumber = port.toIntOrNull() ?: 25565
+        val portState = try {
+            java.net.ServerSocket().use { socket ->
+                socket.reuseAddress = true
+                socket.bind(java.net.InetSocketAddress(portNumber))
+            }
+            "Available locally"
+        } catch (_: Exception) { "Already in use or unavailable" }
         val message = "DEVICE HEALTH\n" +
             "Available RAM: " + android.text.format.Formatter.formatFileSize(this, memory.availMem) + "\n" +
             "Total RAM: " + android.text.format.Formatter.formatFileSize(this, memory.totalMem) + "\n" +
             "Storage free: " + android.text.format.Formatter.formatFileSize(this, freeStorage) + "\n" +
             "Storage total: " + android.text.format.Formatter.formatFileSize(this, totalStorage) + "\n" +
             "Battery temperature: " + battery + "\n" +
-            "Runtime ABI: " + RuntimeInstaller.runtimeArch(this) + "\n\n" +
+            "Runtime ABI: " + RuntimeInstaller.runtimeArch(this) + "\n" +
+            "Server port " + portNumber + ": " + portState + "\n" +
+            "Network addresses: " + (if (addresses.isEmpty()) "No LAN address detected" else addresses.joinToString()) + "\n\n" +
+            "A free local port does not prove router or internet reachability.\n\n" +
             "CRASH ANALYZER\n" + crashSummary
         AlertDialog.Builder(this).setTitle("Health & diagnostics").setMessage(message)
             .setPositiveButton("Refresh log") { _, _ -> refreshLog() }
