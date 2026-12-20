@@ -1189,6 +1189,10 @@ class MainActivity : Activity() {
         val onlineMode = CheckBox(this).apply { text = "Online mode (authentication)"; isChecked = prefs.getBoolean("onlineMode", true) }
         val pvp = CheckBox(this).apply { text = "Enable PvP"; isChecked = prefs.getBoolean("pvp", true) }
         val commandBlocks = CheckBox(this).apply { text = "Enable command blocks"; isChecked = prefs.getBoolean("commandBlocks", false) }
+        val autoRestart = CheckBox(this).apply {
+            text = "Automatically restart after an unexpected crash (up to 3 retries)"
+            isChecked = prefs.getBoolean("autoRestart", false)
+        }
         val agree = CheckBox(this).apply { text = "I accept the server EULA"; isChecked = eula }
         fun heading(text: String) { form.addView(TextView(this).apply { this.text = text; textSize = 16f; setTextColor(Color.rgb(125, 175, 255)); setPadding(0, 12, 0, 4) }) }
         heading("Server profile")
@@ -1201,7 +1205,7 @@ class MainActivity : Activity() {
         form.addView(TextView(this).apply { text = "Default game mode"; setTextColor(Color.WHITE) }); form.addView(gamemode)
         form.addView(TextView(this).apply { text = "Difficulty"; setTextColor(Color.WHITE) }); form.addView(difficulty)
         listOf(maxPlayers, viewDistance, simulationDistance).forEach { form.addView(it) }
-        listOf(onlineMode, pvp, commandBlocks, agree).forEach { form.addView(it) }
+        listOf(onlineMode, pvp, commandBlocks, autoRestart, agree).forEach { form.addView(it) }
         AlertDialog.Builder(this).setTitle("Server settings").setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
                 val pv = p.text.toString().toIntOrNull()
@@ -1225,7 +1229,8 @@ class MainActivity : Activity() {
                     .putString("gamemode", gamemode.selectedItem.toString()).putString("difficulty", difficulty.selectedItem.toString())
                     .putString("maxPlayers", players.toString()).putString("viewDistance", vd.toString())
                     .putString("simulationDistance", sd.toString()).putBoolean("onlineMode", onlineMode.isChecked)
-                    .putBoolean("pvp", pvp.isChecked).putBoolean("commandBlocks", commandBlocks.isChecked).apply()
+                    .putBoolean("pvp", pvp.isChecked).putBoolean("commandBlocks", commandBlocks.isChecked)
+                    .putBoolean("autoRestart", autoRestart.isChecked).apply()
                 writeProperties(); refreshProfile()
             }.show()
     }
@@ -1413,6 +1418,7 @@ class MainActivity : Activity() {
             .putExtra("heap", heap).putExtra("xms", prefs.getString("xms", "512M") ?: "512M")
             .putExtra("jvmFlags", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
             .putExtra("javaMajor", javaMajor)
+            .putExtra("autoRestart", prefs.getBoolean("autoRestart", false))
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
             status.text = "● STARTING (check console)"; startWatching()
