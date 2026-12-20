@@ -1409,24 +1409,24 @@ class MainActivity : Activity() {
             val java = RuntimeInstaller.runtimePath(this, javaMajor)
             val loadText = if (load.size >= 3) load.joinToString(" / ") { String.format(java.util.Locale.US, "%.2f", it) } else "Unavailable"
             body.text =
-                "LIVE DEVICE METRICS\\n" +
+                "LIVE DEVICE METRICS\n" +
                 "Device RAM used: " + android.text.format.Formatter.formatFileSize(this, used) + " / " +
-                    android.text.format.Formatter.formatFileSize(this, memory.totalMem) + " (" + (ramPercent * 100).toInt() + "%)\\n" +
-                "Available RAM: " + android.text.format.Formatter.formatFileSize(this, memory.availMem) + "\\n" +
-                "RAM trend (last samples): " + sparkline(ramSamples) + "\\n" +
-                "Device load average 1m / 5m / 15m: " + loadText + "\\n" +
-                "Device CPU cores: " + Runtime.getRuntime().availableProcessors() + "\\n" +
-                "Battery temperature: " + tempText + "\\n\\n" +
-                "RUSTMC HOST APP\\n" +
-                "App memory (PSS): " + android.text.format.Formatter.formatFileSize(this, appMemory) + "\\n" +
-                "Runtime ABI: " + RuntimeInstaller.runtimeArch(this) + "\\n" +
-                "Selected Java: " + javaMajor + (if (java.exists()) " · installed" else " · missing") + "\\n\\n" +
-                "ACTIVE SERVER PROFILE\\n" +
-                "Profile: " + activeProfileId + " · " + state + "\\n" +
-                "Server directory: " + android.text.format.Formatter.formatFileSize(this, serverBytes) + "\\n" +
-                "World directory: " + android.text.format.Formatter.formatFileSize(this, worldBytes) + "\\n" +
-                "Free app storage: " + android.text.format.Formatter.formatFileSize(this, stat.availableBytes) + "\\n\\n" +
-                "Load trend: " + sparkline(loadSamples) + "\\n" +
+                    android.text.format.Formatter.formatFileSize(this, memory.totalMem) + " (" + (ramPercent * 100).toInt() + "%)\n" +
+                "Available RAM: " + android.text.format.Formatter.formatFileSize(this, memory.availMem) + "\n" +
+                "RAM trend (last samples): " + sparkline(ramSamples) + "\n" +
+                "Device load average 1m / 5m / 15m: " + loadText + "\n" +
+                "Device CPU cores: " + Runtime.getRuntime().availableProcessors() + "\n" +
+                "Battery temperature: " + tempText + "\n\n" +
+                "RUSTMC HOST APP\n" +
+                "App memory (PSS): " + android.text.format.Formatter.formatFileSize(this, appMemory) + "\n" +
+                "Runtime ABI: " + RuntimeInstaller.runtimeArch(this) + "\n" +
+                "Selected Java: " + javaMajor + (if (java.exists()) " · installed" else " · missing") + "\n\n" +
+                "ACTIVE SERVER PROFILE\n" +
+                "Profile: " + activeProfileId + " · " + state + "\n" +
+                "Server directory: " + android.text.format.Formatter.formatFileSize(this, serverBytes) + "\n" +
+                "World directory: " + android.text.format.Formatter.formatFileSize(this, worldBytes) + "\n" +
+                "Free app storage: " + android.text.format.Formatter.formatFileSize(this, stat.availableBytes) + "\n\n" +
+                "Load trend: " + sparkline(loadSamples) + "\n" +
                 "Note: device load average is not per-server CPU usage. App PSS excludes the separate Java server process."
         }
         val dialog = AlertDialog.Builder(this).setTitle("Live performance monitor")
