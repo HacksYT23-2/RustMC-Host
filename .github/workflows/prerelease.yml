@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - prerelease
+      - prerelease-0.4.0-beta.1
 
 permissions:
   contents: write
@@ -17,7 +18,7 @@ jobs:
     name: Build, verify and publish beta APK
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: v0.3.0-beta.1
+      RELEASE_TAG: v0.4.0-beta.1
     steps:
       - name: Check out release source
         uses: actions/checkout@v4
@@ -50,9 +51,13 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          VERSION="$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" | head -n1)"
+          BADGING="$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK")"
+          VERSION="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n1)"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n1)"
+          echo "APK package: $PACKAGE"
           echo "APK version: $VERSION"
-          test "$VERSION" = "0.3.0-beta.1"
+          test "$PACKAGE" = "dev.rustmchost"
+          test "$VERSION" = "0.4.0-beta.1"
           for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             unzip -l "$APK" | grep -q "lib/$ABI/libc++_shared.so"
             echo "Verified libc++_shared.so for $ABI"
@@ -63,7 +68,7 @@ jobs:
       - name: Upload verified beta APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rustmc-host-0.3.0-beta.1
+          name: rustmc-host-0.4.0-beta.1
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/app-debug.apk.sha256
@@ -75,28 +80,36 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: RustMC Host 0.3.0 Beta 1
+          name: RustMC Host 0.4.0 Beta 1
           prerelease: true
           draft: false
           make_latest: false
           generate_release_notes: true
           body: |
-            ## RustMC Host 0.3.0 Beta 1
+            ## RustMC Host 0.4.0 Beta 1
 
-            First public beta candidate for the refreshed RustMC Host Android app.
+            A major feature expansion of the RustMC Host Android server manager.
 
-            ### Included
-            - Curved dark dashboard and server controls.
-            - Per-profile server configuration and isolated server files.
-            - Architecture-aware Java runtime manager.
-            - Searchable Minecraft version catalogs for Vanilla, Paper, Purpur, Fabric and Forge.
-            - Server software downloads, custom JAR import, console commands and player/TPS output parsing.
-            - Android ABI-matched libc++ runtime packaged for child Java processes.
+            ### Server management
+            - Multiple simultaneous server profiles with independent processes and per-profile controls.
+            - Profile templates, cloning, opt-in auto-start, and bounded crash recovery.
+            - Searchable Vanilla, Paper, Purpur, Fabric and Forge version catalogs.
+            - Java selection recommendations and low-memory, balanced and performance JVM presets.
 
-            ### Important testing notes
-            This release is **pre-release software**. GitHub Actions verifies compilation, APK packaging and bundled native runtime files. It does not prove that a Java runtime installs correctly on every Android ABI, that a Minecraft server successfully boots, or that the device accepts inbound player connections. Waydroid and physical-device testing are still required.
+            ### Worlds, files and backups
+            - In-app server file manager and text configuration editor.
+            - World import/export, duplication, switching and deletion.
+            - ZIP profile backups, portable backup import/export, atomic restore, and daily scheduled backups that wait for the server to stop.
 
-            Install only on a test profile and back up worlds before replacing an existing installation.
+            ### Modrinth and administration
+            - Modrinth search for mods, plugins, modpacks, datapacks and resource packs.
+            - Server-side .mrpack install for Fabric and Forge, with server-only file filtering, SHA-1 verification and safe overrides.
+            - Player administration, command history, quick commands, crash diagnostics and device/server performance monitoring.
+
+            ### Testing boundary
+            GitHub Actions validates Android compilation, APK metadata and packaged native runtime libraries for four Android ABIs. It does not prove runtime download success, server boot, device uptime, or inbound player connectivity. NeoForge/Quilt modpack installation and automatic UPnP port forwarding are not included in this beta. Runtime testing in Waydroid and on physical devices is still required.
+
+            Back up worlds before installing this pre-release on a device with existing servers.
           files: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/app-debug.apk.sha256
