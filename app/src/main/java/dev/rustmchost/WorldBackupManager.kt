@@ -40,7 +40,7 @@ object WorldBackupManager {
                 source.walkTopDown().forEach { item ->
                     if (item == source) return@forEach
                     val relative = item.relativeTo(source).invariantSeparatorsPath
-                    if (relative.split('/').any { it in excludedNames } ||
+                    if (relative.split('/').any { it in excludedNames || it.startsWith(".restore-staging-") } ||
                         item.name.endsWith(".log", true) ||
                         item.name.endsWith(".part", true) ||
                         Files.isSymbolicLink(item.toPath())) return@forEach
@@ -66,7 +66,7 @@ object WorldBackupManager {
         require(profileId.matches(Regex("[a-z0-9_-]{1,32}"))) { "Invalid server profile" }
         if (!archive.isFile || !archive.name.endsWith(".zip", true)) throw IOException("Select a valid ZIP backup")
         val target = File(context.filesDir, "servers/$profileId").apply { mkdirs() }
-        val staging = File(target, ".restore-staging-\${System.currentTimeMillis()}")
+        val staging = File(target, ".restore-staging-${System.currentTimeMillis()}")
         staging.mkdirs()
         try {
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
