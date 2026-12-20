@@ -33,6 +33,11 @@ class MinecraftServerService : Service() {
 
     private val sessions = ConcurrentHashMap<String, ServerSession>()
 
+    private fun processId(process: Process): Long? =
+        try {
+            (Process::class.java.getMethod("pid").invoke(process) as? Number)?.toLong()
+        } catch (_: Exception) { null }
+
     override fun onCreate() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= 26) {
@@ -163,7 +168,7 @@ class MinecraftServerService : Service() {
                 }
                 val child = builder.start()
                 session.process = child
-                runningMarker.writeText("pid=" + child.pid() + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
+                runningMarker.writeText("pid=" + (processId(child) ?: 0L) + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
                 startMonitor(session, config.software)
                 var exitCode = -1
                 FileOutputStream(logFile, true).bufferedWriter().use { output ->
@@ -225,7 +230,7 @@ class MinecraftServerService : Service() {
             try {
                 while (session.process?.isAlive == true && !session.stopRequested) {
                     val child = session.process ?: break
-                    marker.writeText("pid=" + child.pid() + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
+                    marker.writeText("pid=" + (processId(child) ?: 0L) + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
                     Thread.sleep(10000)
                     if (session.process?.isAlive != true) break
                     ticks++
