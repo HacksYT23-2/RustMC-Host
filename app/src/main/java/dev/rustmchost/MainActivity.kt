@@ -328,18 +328,25 @@ class MainActivity : Activity() {
     }
 
     private fun profileRuntimeState(profileId: String): String {
-        val log = File(filesDir, "servers/" + profileId + "/server.log")
-        if (!log.isFile) return if (File(filesDir, "servers/" + profileId + "/server.jar").isFile) "READY" else "NOT SET UP"
-        val content = try { log.readText().takeLast(60000) } catch (_: Exception) { return "UNKNOWN" }
+        val base = File(filesDir, "servers/" + profileId)
+        val marker = File(base, ".rustmc-host-running")
+        val markerAge = System.currentTimeMillis() - marker.lastModified()
+        val markerFresh = marker.isFile && markerAge in 0..45000L
+        val log = File(base, "server.log")
+        val content = try { if (log.isFile) log.readText().takeLast(60000) else "" } catch (_: Exception) { "" }
         val started = content.lastIndexOf("--- RustMC Host started ---")
         val exited = content.lastIndexOf("--- Server process exited:")
         val error = content.lastIndexOf("RustMC Host launch error:")
         val restart = content.lastIndexOf("Restarting in ")
+        if (markerFresh) {
+            return if (restart > exited && restart > started) "RESTARTING" else "RUNNING"
+        }
+        if (marker.isFile) return "STALE"
+        if (!log.isFile) return if (File(base, "server.jar").isFile) "READY" else "NOT SET UP"
         return when {
-            started > exited && started > error -> "RUNNING"
-            restart > exited && restart > started -> "RESTARTING"
             error > started && error > exited -> "ERROR"
             exited >= 0 -> "STOPPED"
+            started >= 0 -> "STALE"
             else -> "UNKNOWN"
         }
     }
@@ -357,6 +364,7 @@ class MainActivity : Activity() {
             "RUNNING" -> { status.text = "● RUNNING"; startWatching() }
             "RESTARTING" -> { status.text = "● RESTARTING"; startWatching() }
             "ERROR" -> status.text = "● LAUNCH FAILED"
+            "STALE" -> status.text = "● PROCESS NOT CONFIRMED"
             "STOPPED" -> status.text = "● STOPPED"
             else -> status.text = "● STOPPED"
         }
@@ -383,6 +391,7 @@ class MainActivity : Activity() {
                 "RESTARTING" -> "◌ RESTARTING"
                 "ERROR" -> "✕ ERROR"
                 "STOPPED" -> "○ STOPPED"
+                "STALE" -> "⚠ STALE PROCESS MARKER"
                 "READY" -> "◇ READY"
                 else -> "? NOT SET UP"
             }
