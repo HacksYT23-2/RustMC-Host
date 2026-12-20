@@ -9,189 +9,268 @@ import android.os.Build
 import android.os.IBinder
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class MinecraftServerService : Service() {
-    @Volatile private var process: Process? = null
-    @Volatile private var serverThread: Thread? = null
-    @Volatile private var monitorThread: Thread? = null
-    @Volatile private var activeLogFile: File? = null
-    @Volatile private var stopRequested = false
+    private class ServerSession(val profileId: String) {
+        @Volatile var process: Process? = null
+        @Volatile var worker: Thread? = null
+        @Volatile var monitor: Thread? = null
+        @Volatile var stopRequested: Boolean = false
+    }
+
+    private data class LaunchConfig(
+        val profileId: String,
+        val software: String,
+        val forgeId: String,
+        val javaMajor: Int,
+        val heap: String,
+        val xms: String,
+        val jvmFlags: String,
+        val autoRestart: Boolean
+    )
+
+    private val sessions = ConcurrentHashMap<String, ServerSession>()
 
     override fun onCreate() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= 26) {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel("mcserver", "Minecraft server", NotificationManager.IMPORTANCE_LOW))
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel("mcserver", "Minecraft servers", NotificationManager.IMPORTANCE_LOW)
+            )
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action ?: "start") {
+        val action = intent?.action ?: "start"
+        val requestedProfile = intent?.getStringExtra("profileId")
+        when (action) {
             "command" -> {
+                val session = resolveSession(requestedProfile)
                 val command = intent?.getStringExtra("command")?.trim().orEmpty()
-                if (process == null) {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-                if (command.isNotBlank() && command.length <= 256 && !command.contains('\n') && !command.contains('\r')) {
-                    sendCommand(command)
+                if (session != null && command.isNotBlank() && command.length <= 256 &&
+                    !command.contains('\n') && !command.contains('\r')) {
+                    sendCommand(session, command)
                 }
                 return START_NOT_STICKY
             }
             "stop" -> {
-                stopRequested = true
-                sendCommand("stop")
-                if (process == null && serverThread?.isAlive != true) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
+                resolveSession(requestedProfile)?.let { stopSession(it) }
+                return START_NOT_STICKY
+            }
+            "stop_all" -> {
+                sessions.values.toList().forEach { stopSession(it) }
                 return START_NOT_STICKY
             }
         }
-        if (serverThread?.isAlive == true) {
-            startForeground(7, notification("Minecraft server is already starting/running"))
+
+        val profileId = requestedProfile ?: "default"
+        if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) {
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        stopRequested = false
-        startForeground(7, notification("Starting Minecraft server…"))
-        serverThread = Thread {
-            try {
-                val profileId = intent?.getStringExtra("profileId") ?: "default"
-                if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) throw IllegalArgumentException("Invalid server profile")
-                val base = File(filesDir, "servers/$profileId").apply { mkdirs() }
-                val logFile = File(base, "server.log")
-                activeLogFile = logFile
-                val jar = File(base, "server.jar")
-                val javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21
-                val java = RuntimeInstaller.runtimePath(this, javaMajor)
-                val software = intent?.getStringExtra("software") ?: "CUSTOM"
-                val autoRestart = intent?.getBooleanExtra("autoRestart", false) ?: false
-                val forgeId = intent?.getStringExtra("forgeId") ?: ""
-                if (software == "FORGE") {
-                    val argsFile = File(base, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
-                    if (forgeId.isBlank() || !argsFile.isFile) throw IllegalStateException("Forge unix_args.txt missing; reinstall the Forge server")
-                } else if (!jar.exists()) {
-                    throw IllegalStateException("Server JAR missing; download or import server software")
-                }
-                if (!java.exists()) throw IllegalStateException("Install Java $javaMajor runtime first")
-                if (!java.isFile || !java.canExecute()) throw IllegalStateException("Java binary is not executable: ${java.absolutePath}")
+        val existing = sessions[profileId]
+        if (existing != null) {
+            startForeground(7, notification())
+            return START_NOT_STICKY
+        }
 
-                val xms = intent?.getStringExtra("xms") ?: "512M"
-                val xmx = intent?.getStringExtra("heap") ?: "2G"
-                val extraFlags = (intent?.getStringExtra("jvmFlags") ?: "-XX:+UseG1GC")
-                    .trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                val args = mutableListOf(java.absolutePath, "-Xms$xms", "-Xmx$xmx", "-Djava.awt.headless=true")
-                args.addAll(extraFlags)
-                if (software == "FORGE") {
-                    val argsFile = File(base, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
-                    args.add("@${argsFile.absolutePath}")
-                    args.add("nogui")
-                } else {
-                    args.addAll(listOf("-jar", jar.absolutePath, "nogui"))
-                }
-                logFile.appendText("\n[Host] Profile: $profileId\n[Host] Software: $software\n[Host] Java: ${java.absolutePath}\n[Host] Java major: $javaMajor\n[Host] JVM args: ${args.drop(1).joinToString(" ")}\n[Host] Working directory: ${base.absolutePath}\n")
-                val builder = ProcessBuilder(args).directory(base).redirectErrorStream(true)
-                val appNativeLibraryDir = applicationInfo.nativeLibraryDir
-                val libcxxRuntime = File(appNativeLibraryDir, "libc++_shared.so")
-                if (!libcxxRuntime.isFile) {
-                    throw IllegalStateException("Android C++ runtime missing from app: ${libcxxRuntime.absolutePath}. Rebuild/reinstall RustMC Host with the bundled NDK runtime.")
-                }
-                val runtimeHome = java.parentFile?.parentFile
-                    ?: throw IllegalStateException("Cannot determine Java runtime home from ${java.absolutePath}")
-                val env = builder.environment()
-                val libraryPaths = listOf(
-                    appNativeLibraryDir,
-                    File(runtimeHome, "lib").absolutePath,
-                    File(runtimeHome, "lib/server").absolutePath,
-                    env["LD_LIBRARY_PATH"]
-                ).filterNotNull().filter { it.isNotBlank() }.distinct()
-                env["LD_LIBRARY_PATH"] = libraryPaths.joinToString(File.pathSeparator)
-                logFile.appendText("[Host] Native library path: ${env["LD_LIBRARY_PATH"]}\\n")
-                var restartCount = 0
-                while (!stopRequested) {
-                    if (restartCount > 0) {
-                        logFile.appendText("\n[Host] Automatic restart attempt " + restartCount + " of 3\n")
-                    }
-                    process = builder.start()
-                    startMonitorThread(software)
-                    var exitCode = -1
-                    FileOutputStream(logFile, true).bufferedWriter().use { out ->
-                        out.write("\n--- RustMC Host started ---\n")
-                        process!!.inputStream.bufferedReader().forEachLine { line ->
-                            out.write(line); out.newLine(); out.flush()
-                        }
-                        exitCode = process!!.waitFor()
-                        out.write("--- Server process exited: " + exitCode + " ---\n")
-                    }
-                    monitorThread?.interrupt()
-                    monitorThread = null
-                    process = null
-                    if (!autoRestart || stopRequested || exitCode == 0 || restartCount >= 3) break
-                    restartCount++
-                    logFile.appendText("[Host] Server exited unexpectedly (code " + exitCode +
-                        "). Restarting in " + (restartCount * 5) + " seconds.\n")
-                    Thread.sleep(restartCount * 5000L)
-                }
-            } catch (e: Exception) {
-                activeLogFile?.let { log ->
-                    log.parentFile?.mkdirs()
-                    log.appendText("\nRustMC Host launch error: ${e.message}\n")
-                }
-            } finally {
-                monitorThread?.interrupt()
-                monitorThread = null
-                process = null
-                activeLogFile = null
-                serverThread = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
-        }.apply { name = "RustMC-Server-Process"; start() }
+        val session = ServerSession(profileId)
+        sessions[profileId] = session
+        val config = LaunchConfig(
+            profileId = profileId,
+            software = intent?.getStringExtra("software") ?: "CUSTOM",
+            forgeId = intent?.getStringExtra("forgeId") ?: "",
+            javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21,
+            heap = intent?.getStringExtra("heap") ?: "2G",
+            xms = intent?.getStringExtra("xms") ?: "512M",
+            jvmFlags = intent?.getStringExtra("jvmFlags") ?: "-XX:+UseG1GC",
+            autoRestart = intent?.getBooleanExtra("autoRestart", false) ?: false
+        )
+        startForeground(7, notification())
+        session.worker = Thread({ runServer(session, config) }, "RustMC-Server-" + profileId).apply { start() }
+        updateNotification()
         return START_NOT_STICKY
     }
 
-    private fun sendCommand(command: String) {
+    private fun resolveSession(profileId: String?): ServerSession? {
+        if (!profileId.isNullOrBlank()) return sessions[profileId]
+        return if (sessions.size == 1) sessions.values.firstOrNull() else null
+    }
+
+    private fun runServer(session: ServerSession, config: LaunchConfig) {
+        val profileId = config.profileId
+        val base = File(filesDir, "servers/" + profileId).apply { mkdirs() }
+        val logFile = File(base, "server.log")
         try {
-            val running = process ?: return
+            val java = RuntimeInstaller.runtimePath(this, config.javaMajor)
+            val jar = File(base, "server.jar")
+            val forgeArgs = File(base, "libraries/net/minecraftforge/forge/" + config.forgeId + "/unix_args.txt")
+            if (config.software == "FORGE") {
+                if (config.forgeId.isBlank() || !forgeArgs.isFile) {
+                    throw IllegalStateException("Forge unix_args.txt missing; reinstall the Forge server")
+                }
+            } else if (!jar.exists()) {
+                throw IllegalStateException("Server JAR missing; download or import server software")
+            }
+            if (!java.exists()) throw IllegalStateException("Install Java " + config.javaMajor + " runtime first")
+            if (!java.isFile || !java.canExecute()) throw IllegalStateException("Java binary is not executable: " + java.absolutePath)
+
+            val extraFlags = config.jvmFlags.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            val args = mutableListOf(java.absolutePath, "-Xms" + config.xms, "-Xmx" + config.heap, "-Djava.awt.headless=true")
+            args.addAll(extraFlags)
+            if (config.software == "FORGE") {
+                args.add("@" + forgeArgs.absolutePath)
+                args.add("nogui")
+            } else {
+                args.addAll(listOf("-jar", jar.absolutePath, "nogui"))
+            }
+
+            logFile.appendText(
+                "\n[Host] Profile: " + profileId + "\n[Host] Software: " + config.software +
+                    "\n[Host] Java: " + java.absolutePath + "\n[Host] Java major: " + config.javaMajor +
+                    "\n[Host] JVM args: " + args.drop(1).joinToString(" ") +
+                    "\n[Host] Working directory: " + base.absolutePath + "\n"
+            )
+            val builder = ProcessBuilder(args).directory(base).redirectErrorStream(true)
+            val nativeLibraryDir = applicationInfo.nativeLibraryDir
+            val libcxxRuntime = File(nativeLibraryDir, "libc++_shared.so")
+            if (!libcxxRuntime.isFile) {
+                throw IllegalStateException(
+                    "Android C++ runtime missing from app: " + libcxxRuntime.absolutePath +
+                        ". Rebuild/reinstall RustMC Host with the bundled NDK runtime."
+                )
+            }
+            val runtimeHome = java.parentFile?.parentFile
+                ?: throw IllegalStateException("Cannot determine Java runtime home from " + java.absolutePath)
+            val env = builder.environment()
+            val libraryPaths = listOf(
+                nativeLibraryDir,
+                File(runtimeHome, "lib").absolutePath,
+                File(runtimeHome, "lib/server").absolutePath,
+                env["LD_LIBRARY_PATH"]
+            ).filterNotNull().filter { it.isNotBlank() }.distinct()
+            env["LD_LIBRARY_PATH"] = libraryPaths.joinToString(File.pathSeparator)
+            logFile.appendText("[Host] Native library path: " + env["LD_LIBRARY_PATH"] + "\n")
+
+            var restartCount = 0
+            while (!session.stopRequested) {
+                if (restartCount > 0) {
+                    logFile.appendText("\n[Host] Automatic restart attempt " + restartCount + " of 3\n")
+                }
+                val child = builder.start()
+                session.process = child
+                startMonitor(session, config.software)
+                var exitCode = -1
+                FileOutputStream(logFile, true).bufferedWriter().use { output ->
+                    output.write("\n--- RustMC Host started ---\n")
+                    child.inputStream.bufferedReader().forEachLine { line ->
+                        output.write(line)
+                        output.newLine()
+                        output.flush()
+                    }
+                    exitCode = child.waitFor()
+                    output.write("--- Server process exited: " + exitCode + " ---\n")
+                }
+                session.monitor?.interrupt()
+                session.monitor = null
+                session.process = null
+                if (!config.autoRestart || session.stopRequested || exitCode == 0 || restartCount >= 3) break
+                restartCount++
+                logFile.appendText(
+                    "[Host] Server exited unexpectedly (code " + exitCode + "). Restarting in " +
+                        (restartCount * 5) + " seconds.\n"
+                )
+                Thread.sleep(restartCount * 5000L)
+            }
+        } catch (e: Exception) {
+            logFile.parentFile?.mkdirs()
+            logFile.appendText("\nRustMC Host launch error: " + e.message + "\n")
+        } finally {
+            session.monitor?.interrupt()
+            session.monitor = null
+            session.process = null
+            session.worker = null
+            sessions.remove(profileId, session)
+            if (sessions.isEmpty()) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            } else {
+                updateNotification()
+            }
+        }
+    }
+
+    private fun sendCommand(session: ServerSession, command: String) {
+        try {
+            val running = session.process ?: return
             if (!running.isAlive) return
             running.outputStream.write((command + "\n").toByteArray(Charsets.UTF_8))
             running.outputStream.flush()
         } catch (_: Exception) { }
     }
 
-    private fun startMonitorThread(software: String) {
-        monitorThread?.interrupt()
-        monitorThread = Thread {
+    private fun startMonitor(session: ServerSession, software: String) {
+        session.monitor?.interrupt()
+        session.monitor = Thread {
             try {
-                while (process?.isAlive == true) {
+                while (session.process?.isAlive == true && !session.stopRequested) {
                     Thread.sleep(30000)
-                    if (process?.isAlive != true) break
-                    sendCommand("list")
-                    if (software == "PAPER" || software == "PURPUR") sendCommand("tps")
+                    if (session.process?.isAlive != true) break
+                    sendCommand(session, "list")
+                    if (software == "PAPER" || software == "PURPUR") sendCommand(session, "tps")
                 }
             } catch (_: InterruptedException) { }
-        }.apply { name = "RustMC-Monitor"; isDaemon = true; start() }
-    }
-
-    private fun stopServer() {
-        stopRequested = true
-        sendCommand("stop")
-        try {
-            val running = process
-            if (running != null && !running.waitFor(6, TimeUnit.SECONDS)) running.destroy()
-            if (running?.isAlive == true) running.destroyForcibly()
-        } catch (_: Exception) {
-            try { process?.destroyForcibly() } catch (_: Exception) { }
+        }.apply {
+            name = "RustMC-Monitor-" + session.profileId
+            isDaemon = true
+            start()
         }
     }
 
-    private fun notification(message: String): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "mcserver") else Notification.Builder(this)
-        return builder.setContentTitle("RustMC Host").setContentText(message)
-            .setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).build()
+    private fun stopSession(session: ServerSession) {
+        session.stopRequested = true
+        sendCommand(session, "stop")
+        val running = session.process ?: return
+        Thread {
+            try {
+                if (!running.waitFor(6, TimeUnit.SECONDS)) running.destroy()
+                if (running.isAlive) running.destroyForcibly()
+            } catch (_: Exception) {
+                try { running.destroyForcibly() } catch (_: Exception) { }
+            }
+        }.apply { name = "RustMC-Stop-" + session.profileId; isDaemon = true; start() }
+    }
+
+    private fun updateNotification() {
+        if (sessions.isEmpty()) return
+        getSystemService(NotificationManager::class.java).notify(7, notification())
+    }
+
+    private fun notification(): Notification {
+        val count = sessions.size
+        val detail = if (count == 1) "1 Minecraft server running" else "$count Minecraft servers running"
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, "mcserver")
+        } else {
+            Notification.Builder(this)
+        }
+        return builder.setContentTitle("RustMC Host")
+            .setContentText(detail)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setOngoing(count > 0)
+            .build()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { stopServer(); super.onDestroy() }
+
+    override fun onDestroy() {
+        sessions.values.toList().forEach { session ->
+            session.stopRequested = true
+            try { session.process?.destroy() } catch (_: Exception) { }
+        }
+        super.onDestroy()
+    }
 }
