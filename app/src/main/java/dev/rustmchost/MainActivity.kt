@@ -531,7 +531,7 @@ class MainActivity : Activity() {
                 if (item.isDirectory) "/" else "  ·  " + android.text.format.Formatter.formatFileSize(this, item.length()))
         }
         AlertDialog.Builder(this)
-            .setTitle("Server files · " + current.relativeTo(serverDir.canonicalFile).path.let { if (it == ".") "/" else it })
+            .setTitle("Server files · " + current.relativeTo(serverDir.canonicalFile).path.let { if (it.isBlank() || it == ".") "/" else it })
             .setItems(labels.toTypedArray()) { _, which ->
                 if (current != serverDir.canonicalFile && which == 0) {
                     openServerDirectory(current.parentFile ?: serverDir)
@@ -693,7 +693,7 @@ class MainActivity : Activity() {
                 val backup = WorldBackupManager.createBackup(this, activeProfileId)
                 runOnUiThread {
                     status.text = "● BACKUP COMPLETE"
-                    console.text = "Created backup: " + backup.absolutePath + "\\nSize: " +
+                    console.text = "Created backup: " + backup.absolutePath + "\nSize: " +
                         android.text.format.Formatter.formatFileSize(this, backup.length())
                 }
             } catch (e: Exception) {
@@ -714,6 +714,16 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Backups · " + activeProfileId)
             .setItems(labels.toTypedArray()) { _, which -> showBackupActions(backups[which]) }
             .setNegativeButton("Close", null).show()
+    }
+
+    private fun exportBackupFile(file: File) {
+        if (!file.isFile || !file.name.endsWith(".zip", true)) return
+        exportPendingFile = file
+        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+            putExtra(Intent.EXTRA_TITLE, file.name)
+        }, 11)
     }
 
     private fun showBackupActions(backup: File) {
@@ -738,7 +748,7 @@ class MainActivity : Activity() {
                                 }
                             }.start()
                         }.show()
-                    1 -> exportServerFile(backup)
+                    1 -> exportBackupFile(backup)
                     2 -> AlertDialog.Builder(this).setTitle("Delete backup?")
                         .setMessage("This cannot be undone.")
                         .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
@@ -836,7 +846,7 @@ class MainActivity : Activity() {
             return
         }
         val labels = projects.map {
-            it.title + "\\n" + it.description.take(110) + "\\nDownloads: " + it.downloads
+            it.title + "\n" + it.description.take(110) + "\nDownloads: " + it.downloads
         }
         AlertDialog.Builder(this).setTitle("Modrinth · " + projects.size + " results")
             .setItems(labels.toTypedArray()) { _, which ->
@@ -917,7 +927,7 @@ class MainActivity : Activity() {
                         "mod" -> if (software in listOf("FABRIC", "FORGE")) "Restart the server to load this mod." else "A compatible mod loader is required before this mod can load."
                         else -> "Restart the server to load this content."
                     }
-                    console.text = "Downloaded " + installed.name + "\\n" + note
+                    console.text = "Downloaded " + installed.name + "\n" + note
                 }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Modrinth download failed: " + e.message }
