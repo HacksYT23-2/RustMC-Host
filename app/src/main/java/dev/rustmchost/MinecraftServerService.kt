@@ -16,6 +16,7 @@ class MinecraftServerService : Service() {
     @Volatile private var serverThread: Thread? = null
     @Volatile private var monitorThread: Thread? = null
     @Volatile private var activeLogFile: File? = null
+    @Volatile private var stopRequested = false
 
     override fun onCreate() {
         super.onCreate()
@@ -39,8 +40,9 @@ class MinecraftServerService : Service() {
                 return START_NOT_STICKY
             }
             "stop" -> {
+                stopRequested = true
                 sendCommand("stop")
-                if (process == null) {
+                if (process == null && serverThread?.isAlive != true) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -51,6 +53,7 @@ class MinecraftServerService : Service() {
             startForeground(7, notification("Minecraft server is already starting/running"))
             return START_NOT_STICKY
         }
+        stopRequested = false
         startForeground(7, notification("Starting Minecraft server…"))
         serverThread = Thread {
             try {
@@ -63,6 +66,7 @@ class MinecraftServerService : Service() {
                 val javaMajor = intent?.getIntExtra("javaMajor", 21) ?: 21
                 val java = RuntimeInstaller.runtimePath(this, javaMajor)
                 val software = intent?.getStringExtra("software") ?: "CUSTOM"
+                val autoRestart = intent?.getBooleanExtra("autoRestart", false) ?: false
                 val forgeId = intent?.getStringExtra("forgeId") ?: ""
                 if (software == "FORGE") {
                     val argsFile = File(base, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
@@ -104,14 +108,30 @@ class MinecraftServerService : Service() {
                 ).filterNotNull().filter { it.isNotBlank() }.distinct()
                 env["LD_LIBRARY_PATH"] = libraryPaths.joinToString(File.pathSeparator)
                 logFile.appendText("[Host] Native library path: ${env["LD_LIBRARY_PATH"]}\\n")
-                process = builder.start()
-                startMonitorThread(software)
-                FileOutputStream(logFile, true).bufferedWriter().use { out ->
-                    out.write("\n--- RustMC Host started ---\n")
-                    process!!.inputStream.bufferedReader().forEachLine { line ->
-                        out.write(line); out.newLine(); out.flush()
+                var restartCount = 0
+                while (!stopRequested) {
+                    if (restartCount > 0) {
+                        logFile.appendText("\n[Host] Automatic restart attempt " + restartCount + " of 3\n")
                     }
-                    out.write("--- Server process exited: " + process!!.waitFor() + " ---\n")
+                    process = builder.start()
+                    startMonitorThread(software)
+                    var exitCode = -1
+                    FileOutputStream(logFile, true).bufferedWriter().use { out ->
+                        out.write("\n--- RustMC Host started ---\n")
+                        process!!.inputStream.bufferedReader().forEachLine { line ->
+                            out.write(line); out.newLine(); out.flush()
+                        }
+                        exitCode = process!!.waitFor()
+                        out.write("--- Server process exited: " + exitCode + " ---\n")
+                    }
+                    monitorThread?.interrupt()
+                    monitorThread = null
+                    process = null
+                    if (!autoRestart || stopRequested || exitCode == 0 || restartCount >= 3) break
+                    restartCount++
+                    logFile.appendText("[Host] Server exited unexpectedly (code " + exitCode +
+                        "). Restarting in " + (restartCount * 5) + " seconds.\n")
+                    Thread.sleep(restartCount * 5000L)
                 }
             } catch (e: Exception) {
                 activeLogFile?.let { log ->
@@ -155,6 +175,7 @@ class MinecraftServerService : Service() {
     }
 
     private fun stopServer() {
+        stopRequested = true
         sendCommand("stop")
         try {
             val running = process
