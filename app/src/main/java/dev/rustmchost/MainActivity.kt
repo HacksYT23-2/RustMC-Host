@@ -1421,7 +1421,7 @@ class MainActivity : Activity() {
             val temperature = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
             val tempText = if (temperature >= 0) String.format(java.util.Locale.US, "%.1f°C", temperature / 10f) else "Unavailable"
             val state = profileRuntimeState(activeProfileId)
-            val java = RuntimeInstaller.runtimePath(this, javaMajor)
+            val javaRuntime = RuntimeInstaller.runtimePath(this, javaMajor)
             val loadText = if (load.size >= 3) load.joinToString(" / ") { String.format(java.util.Locale.US, "%.2f", it) } else "Unavailable"
             body.text =
                 "LIVE DEVICE METRICS\n" +
@@ -1435,7 +1435,7 @@ class MainActivity : Activity() {
                 "RUSTMC HOST APP\n" +
                 "App memory (PSS): " + android.text.format.Formatter.formatFileSize(this, appMemory) + "\n" +
                 "Runtime ABI: " + RuntimeInstaller.runtimeArch(this) + "\n" +
-                "Selected Java: " + javaMajor + (if (java.exists()) " · installed" else " · missing") + "\n\n" +
+                "Selected Java: " + javaMajor + (if (javaRuntime.exists()) " · installed" else " · missing") + "\n\n" +
                 "ACTIVE SERVER PROFILE\n" +
                 "Profile: " + activeProfileId + " · " + state + "\n" +
                 "Server directory: " + android.text.format.Formatter.formatFileSize(this, serverBytes) + "\n" +
