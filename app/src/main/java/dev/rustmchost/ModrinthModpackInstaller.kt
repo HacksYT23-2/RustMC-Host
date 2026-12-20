@@ -131,6 +131,50 @@ object ModrinthModpackInstaller {
         }
     }
 
+    data class Metadata(
+        val name: String,
+        val minecraftVersion: String,
+        val loaderId: String,
+        val loaderVersion: String
+    )
+
+    fun inspect(archive: File): Metadata {
+        require(archive.isFile && archive.extension.equals("mrpack", true)) {
+            "Select a valid .mrpack Modrinth archive"
+        }
+        val root = JSONObject(
+            ZipFile(archive).use { zip ->
+                val index = zip.getEntry("modrinth.index.json")
+                    ?: throw IllegalStateException("Modrinth pack is missing modrinth.index.json")
+                zip.getInputStream(index).bufferedReader().use { it.readText() }
+            }
+        )
+        if (root.optInt("formatVersion", -1) != 1 || root.optString("game") != "minecraft") {
+            throw IllegalStateException("Unsupported Modrinth pack format or game")
+        }
+        val dependencies = root.optJSONObject("dependencies")
+            ?: throw IllegalStateException("Modrinth pack does not specify dependencies")
+        val minecraftVersion = dependencies.optString("minecraft")
+        if (minecraftVersion.isBlank()) throw IllegalStateException("Modrinth pack does not specify a Minecraft version")
+        val loaders = listOf("fabric-loader", "forge", "neoforge", "quilt-loader")
+        val loaderId = loaders.firstOrNull { dependencies.optString(it).isNotBlank() }
+            ?: throw IllegalStateException("Modrinth pack does not specify a supported server loader")
+        val loaderVersion = dependencies.optString(loaderId)
+        if (loaderVersion.isBlank()) throw IllegalStateException("Modrinth loader version is missing")
+        if (loaderId == "neoforge" || loaderId == "quilt-loader") {
+            throw IllegalStateException(
+                "This pack requires " + loaderId + " " + loaderVersion +
+                    ". RustMC Host does not yet install this loader automatically."
+            )
+        }
+        return Metadata(
+            name = root.optString("name", archive.nameWithoutExtension),
+            minecraftVersion = minecraftVersion,
+            loaderId = loaderId,
+            loaderVersion = loaderVersion
+        )
+    }
+
     fun install(
         context: Context,
         archive: File,
