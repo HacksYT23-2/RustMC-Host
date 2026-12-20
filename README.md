@@ -8,11 +8,13 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Download stable Paper builds, latest Purpur builds, and Fabric server launch JARs.
 - Install Forge using its official installer; the app launches the generated Forge argument file.
 - Import a custom server JAR for other server distributions.
-- Create multiple isolated profiles. Each profile has its own server JAR, world, logs, EULA, server.properties, Java selection, JVM settings, and server configuration.
+- Create multiple isolated profiles and run more than one server process at the same time. The Server Manager shows per-profile state and lets you switch, start, stop, clone, or inspect server logs. Each profile has its own JAR, worlds, logs, EULA, properties, Java selection, JVM settings, and configuration.
 - Configure initial and maximum heap, additional JVM flags, port, MOTD, game mode, difficulty, max players, view distance, simulation distance, online mode, PvP, and command blocks.
 - Send commands to the running server from the in-app console.
 - Monitor player counts from server output. Paper and Purpur profiles also receive periodic `tps` requests and display the 1m/5m/15m results when the server reports them.
-- Runs the server in an app-owned foreground service. Only one server process is run at a time; profiles are independently stored and can be switched.
+- Runs server sessions inside an app-owned foreground service. Each profile has an independent child process, monitor, console log and bounded restart state. A persistent foreground notification displays the number of running servers.
+- Optional automatic restart retries unexpected non-zero exits up to three times with increasing delays. Graceful stops do not restart.
+- Optional automatic startup when RustMC Host opens. This setting is off by default.
 
 ## Minecraft version browser
 
@@ -28,9 +30,11 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Browse the active server profile directory from inside the app.
 - View and edit supported text configuration files up to 1 MB.
 - Create files and folders, rename and delete items, and export files through Android's document picker.
-- Create ZIP backups of server files, worlds, configuration, mods and plugins. Log files and cache folders are excluded.
+- Create ZIP backups of server files, worlds, configuration, mods and plugins. Log files, cache folders and symlinks are excluded.
 - Restore a ZIP backup through a staging directory with ZIP path-traversal checks. A safety backup is created before restore.
-- Schedule a daily automatic backup per profile with Android WorkManager.
+- Import and export RustMC Host backup ZIPs between devices. Imported archives are checked for backup metadata and unsafe paths.
+- Schedule a daily automatic backup per profile with Android WorkManager. Scheduled backups wait until the server process is stopped; manual backup and restore also require a stopped server for safer world consistency.
+- Import, export, duplicate, switch and delete individual world folders. The manager detects worlds using `level.dat` and updates `level-name` in `server.properties` when a world is selected.
 
 ## Modrinth browser
 
@@ -45,15 +49,26 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 
 - Send common kick, ban, pardon, OP, de-OP and whitelist commands from a player-management form.
 - Review device available RAM, total RAM, free storage, battery temperature and runtime ABI.
+- Live performance monitor shows device RAM/load trends, device load average, app PSS, active profile/world storage and battery temperature. It labels device-wide values separately from app-only memory; the current panel does not measure per-server CPU or child-process RSS.
+- Network diagnostics display local network addresses and whether the configured port can be bound locally. A free local port does not prove router or internet reachability.
 - Scan the latest server log for common Java memory, port, native linker, Mixin, mod-loading, missing-class and permission errors.
 
 ## Java runtimes
 
 - Select Java 8, 17, 21, 22, or 25 per profile.
+- Get a Java recommendation based on the Minecraft version, with a manual override.
+- Apply low-memory, balanced and performance JVM presets, then adjust heap sizes and flags manually.
 - The installer selects ARM64, ARM32, x86, or x86_64 assets based on Android's reported ABI.
 - HostCraft Android OpenJDK archives are downloaded on demand for Java 8, 17, 21, and 25 where a matching architecture asset exists.
 - Java 22 currently requires a compatible runtime supplied manually under the app-private `files/runtime/java-22-<abi>-openjdk/` directory. On ARM64, the legacy `java-22-openjdk` path is also recognized.
-- Java selection remains manual. RustMC Host does not yet verify that the selected Java major is correct for a selected Minecraft/server version.
+- Java recommendations are version-based guidance, not a proof of compatibility for every modpack, Forge build or third-party server fork. The selected Java version remains manually overridable.
+
+## Profile templates and console workflow
+
+- Create blank, Vanilla Survival, Paper SMP, Purpur SMP, Fabric Modded or Forge Modded profile templates.
+- Templates prefill software type, Minecraft version, Java recommendation and baseline gameplay/memory settings. Server software still needs to be downloaded and the EULA explicitly accepted.
+- Console commands are saved per profile (last 50), can be recalled with keyboard up/down keys, and can be selected from command history.
+- Quick commands include listing players and flushing world saves.
 
 ## Server software sources
 
