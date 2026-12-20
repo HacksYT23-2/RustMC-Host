@@ -321,6 +321,10 @@ class MainActivity : Activity() {
         refreshProfile()
         setContentView(root)
         restoreActiveProfileState()
+        if (prefs.getBoolean("autoStartOnLaunch", false) &&
+            profileRuntimeState(activeProfileId) !in listOf("RUNNING", "RESTARTING")) {
+            handler.postDelayed({ startServer() }, 1200)
+        }
     }
 
     private fun profileRuntimeState(profileId: String): String {
@@ -1639,6 +1643,10 @@ class MainActivity : Activity() {
             text = "Automatically restart after an unexpected crash (up to 3 retries)"
             isChecked = prefs.getBoolean("autoRestart", false)
         }
+        val autoStart = CheckBox(this).apply {
+            text = "Start this profile when RustMC Host opens"
+            isChecked = prefs.getBoolean("autoStartOnLaunch", false)
+        }
         val agree = CheckBox(this).apply { text = "I accept the server EULA"; isChecked = eula }
         fun heading(text: String) { form.addView(TextView(this).apply { this.text = text; textSize = 16f; setTextColor(Color.rgb(125, 175, 255)); setPadding(0, 12, 0, 4) }) }
         heading("Server profile")
@@ -1657,7 +1665,7 @@ class MainActivity : Activity() {
         form.addView(TextView(this).apply { text = "Default game mode"; setTextColor(Color.WHITE) }); form.addView(gamemode)
         form.addView(TextView(this).apply { text = "Difficulty"; setTextColor(Color.WHITE) }); form.addView(difficulty)
         listOf(maxPlayers, viewDistance, simulationDistance).forEach { form.addView(it) }
-        listOf(onlineMode, pvp, commandBlocks, autoRestart, agree).forEach { form.addView(it) }
+        listOf(onlineMode, pvp, commandBlocks, autoRestart, autoStart, agree).forEach { form.addView(it) }
         AlertDialog.Builder(this).setTitle("Server settings").setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
                 val pv = p.text.toString().toIntOrNull()
