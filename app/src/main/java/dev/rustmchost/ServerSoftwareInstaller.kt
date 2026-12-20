@@ -78,6 +78,34 @@ object ServerSoftwareInstaller {
     private fun encodePathSegment(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
+    fun installFabricWithLoaderVersion(
+        minecraftVersion: String,
+        loaderVersionInput: String,
+        serverDirectory: File,
+        progress: (String) -> Unit
+    ): Result {
+        val version = safeSegment(minecraftVersion, allowSpaces = true)
+        val loaderVersion = safeSegment(loaderVersionInput)
+        val encodedVersion = encodePathSegment(version)
+        progress("Validating Fabric loader " + loaderVersion + " for Minecraft " + version + "…")
+        val compatible = JSONArray(getText("$FABRIC_META/versions/loader/$encodedVersion/$loaderVersion"))
+        if (compatible.length() == 0) {
+            throw IllegalStateException("Fabric loader " + loaderVersion + " is not compatible with Minecraft " + version)
+        }
+        val installers = JSONArray(getText("$FABRIC_META/versions/installer"))
+        var installerVersion = "0.11.0"
+        for (index in 0 until installers.length()) {
+            val item = installers.getJSONObject(index)
+            if (item.optBoolean("stable", false)) {
+                installerVersion = item.getString("version")
+                break
+            }
+        }
+        val url = "$FABRIC_META/versions/loader/$encodedVersion/$loaderVersion/$installerVersion/server/jar"
+        download(url, File(serverDirectory, "server.jar"), progress)
+        return Result("FABRIC", version)
+    }
+
     fun install(
         context: Context,
         software: String,
@@ -163,8 +191,19 @@ object ServerSoftwareInstaller {
                 download(installerUrl, installer, progress)
                 progress("Running Forge server installer. This may take a while…")
                 val installLog = File(serverDirectory, "forge-install.log")
-                val process = ProcessBuilder(javaBinary.absolutePath, "-jar", installer.absolutePath, "--installServer")
-                    .directory(serverDirectory).redirectErrorStream(true).start()
+                val processBuilder = ProcessBuilder(javaBinary.absolutePath, "-jar", installer.absolutePath, "--installServer")
+                    .directory(serverDirectory).redirectErrorStream(true)
+                val runtimeHome = javaBinary.parentFile?.parentFile
+                    ?: throw IllegalStateException("Cannot determine selected Java runtime home")
+                val nativeLibraryDir = context.applicationInfo.nativeLibraryDir
+                val environment = processBuilder.environment()
+                environment["LD_LIBRARY_PATH"] = listOf(
+                    nativeLibraryDir,
+                    File(runtimeHome, "lib").absolutePath,
+                    File(runtimeHome, "lib/server").absolutePath,
+                    environment["LD_LIBRARY_PATH"]
+                ).filterNotNull().filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
+                val process = processBuilder.start()
                 installLog.outputStream().bufferedWriter().use { writer ->
                     process.inputStream.bufferedReader().forEachLine { line ->
                         writer.write(line); writer.newLine(); writer.flush()
