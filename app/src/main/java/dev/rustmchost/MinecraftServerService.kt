@@ -163,7 +163,7 @@ class MinecraftServerService : Service() {
                 }
                 val child = builder.start()
                 session.process = child
-                runningMarker.writeText(System.currentTimeMillis().toString())
+                runningMarker.writeText("pid=" + child.pid() + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
                 startMonitor(session, config.software)
                 var exitCode = -1
                 FileOutputStream(logFile, true).bufferedWriter().use { output ->
@@ -197,11 +197,13 @@ class MinecraftServerService : Service() {
             session.worker = null
             runningMarker.delete()
             sessions.remove(profileId, session)
-            if (sessions.isEmpty()) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            } else {
-                updateNotification()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (sessions.isEmpty()) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                } else {
+                    updateNotification()
+                }
             }
         }
     }
@@ -222,7 +224,8 @@ class MinecraftServerService : Service() {
             val marker = File(filesDir, "servers/" + session.profileId + "/.rustmc-host-running")
             try {
                 while (session.process?.isAlive == true && !session.stopRequested) {
-                    marker.writeText(System.currentTimeMillis().toString())
+                    val child = session.process ?: break
+                    marker.writeText("pid=" + child.pid() + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
                     Thread.sleep(10000)
                     if (session.process?.isAlive != true) break
                     ticks++
