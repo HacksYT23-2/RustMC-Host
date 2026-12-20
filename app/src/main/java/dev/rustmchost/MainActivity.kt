@@ -1576,6 +1576,52 @@ class MainActivity : Activity() {
         }
         val ramSamples = mutableListOf<Float>()
         val loadSamples = mutableListOf<Float>()
+        var previousChildCpu: Triple<Long, Long, Long>? = null
+
+        fun readChildProcessMetrics(): Pair<String, String> {
+            return try {
+                val marker = File(serverDir, ".rustmc-host-running")
+                if (!marker.isFile || System.currentTimeMillis() - marker.lastModified() !in 0..45000L) {
+                    previousChildCpu = null
+                    return Pair("No active child process detected", "Unavailable")
+                }
+                val markerText = marker.readText()
+                val pid = Regex("""pid=(\d+)""").find(markerText)?.groupValues?.get(1)?.toLongOrNull()
+                    ?: return Pair("PID not published by the server service", "Unavailable")
+                val statusFile = File("/proc/$pid/status")
+                val statFile = File("/proc/$pid/stat")
+                if (!statusFile.isFile || !statFile.isFile) {
+                    previousChildCpu = null
+                    return Pair("PID $pid · /proc access unavailable", "Unavailable")
+                }
+                val statusText = statusFile.readText()
+                val rssKb = Regex("""VmRSS:\s+(\d+)\s+kB""").find(statusText)?.groupValues?.get(1)?.toLongOrNull()
+                val rssText = rssKb?.let { android.text.format.Formatter.formatFileSize(this, it * 1024L) } ?: "Unavailable"
+                val statText = statFile.readText()
+                val closeParen = statText.lastIndexOf(')')
+                if (closeParen < 0) return Pair("PID $pid · RSS $rssText", "Unavailable")
+                val fields = statText.substring(closeParen + 1).trim().split(Regex("\s+"))
+                val userTicks = fields.getOrNull(11)?.toLongOrNull()
+                val systemTicks = fields.getOrNull(12)?.toLongOrNull()
+                val processTicks = if (userTicks != null && systemTicks != null) userTicks + systemTicks else null
+                val totalTicks = try {
+                    val cpuLine = File("/proc/stat").useLines { it.firstOrNull() }.orEmpty()
+                    cpuLine.trim().split(Regex("\s+")).drop(1).mapNotNull { it.toLongOrNull() }.sum()
+                } catch (_: Exception) { 0L }
+                val previous = previousChildCpu
+                val cpuPercent = if (processTicks != null && totalTicks > 0 && previous != null &&
+                    previous.first == pid && totalTicks > previous.third && processTicks >= previous.second) {
+                    ((processTicks - previous.second).toFloat() / (totalTicks - previous.third).toFloat() * 100f)
+                        .coerceIn(0f, 100f)
+                } else null
+                if (processTicks != null && totalTicks > 0) previousChildCpu = Triple(pid, processTicks, totalTicks)
+                val cpuText = cpuPercent?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "Sampling…"
+                Pair("PID $pid · RSS $rssText", cpuText)
+            } catch (_: Exception) {
+                previousChildCpu = null
+                Pair("Server process metrics unavailable", "Unavailable")
+            }
+        }
         fun sparkline(values: List<Float>): String {
             if (values.isEmpty()) return "collecting…"
             val glyphs = "▁▂▃▄▅▆▇█"
@@ -1614,6 +1660,7 @@ class MainActivity : Activity() {
             val temperature = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
             val tempText = if (temperature >= 0) String.format(java.util.Locale.US, "%.1f°C", temperature / 10f) else "Unavailable"
             val state = profileRuntimeState(activeProfileId)
+            val childMetrics = readChildProcessMetrics()
             val javaRuntime = RuntimeInstaller.runtimePath(this, javaMajor)
             val loadText = if (load.size >= 3) load.joinToString(" / ") { String.format(java.util.Locale.US, "%.2f", it) } else "Unavailable"
             body.text =
@@ -1633,9 +1680,11 @@ class MainActivity : Activity() {
                 "Profile: " + activeProfileId + " · " + state + "\n" +
                 "Server directory: " + android.text.format.Formatter.formatFileSize(this, serverBytes) + "\n" +
                 "World directory: " + android.text.format.Formatter.formatFileSize(this, worldBytes) + "\n" +
+                "Server child process: " + childMetrics.first + "\n" +
+                "Server process CPU (device capacity): " + childMetrics.second + "\n" +
                 "Free app storage: " + android.text.format.Formatter.formatFileSize(this, stat.availableBytes) + "\n\n" +
                 "Load trend: " + sparkline(loadSamples) + "\n" +
-                "Note: device load average is not per-server CPU usage. App PSS excludes the separate Java server process."
+                "Note: device load average is not per-server CPU usage. Child process RSS/CPU are read from /proc and may be restricted by Android."
         }
         val dialog = AlertDialog.Builder(this).setTitle("Live performance monitor")
             .setView(ScrollView(this).apply { addView(body) })
