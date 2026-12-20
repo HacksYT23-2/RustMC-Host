@@ -983,7 +983,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(22, 12, 22, 8)
                 addView(TextView(this@MainActivity).apply {
-                    text = "Backups include server files, worlds, server settings, mods and plugins. Log files and cache folders are skipped."
+                    text = "Backups include server files, worlds, settings, mods and plugins. Stop the server for manual backups; scheduled backups wait for the server to stop. Log files and cache folders are skipped."
                     setTextColor(Color.LTGRAY)
                     textSize = 12f
                     setPadding(0, 0, 0, 12)
@@ -1068,6 +1068,7 @@ class MainActivity : Activity() {
     }
 
     private fun createProfileBackup() {
+        if (!ensureWorldServerStopped()) return
         status.text = "● CREATING BACKUP"
         Thread {
             try {
@@ -1114,6 +1115,7 @@ class MainActivity : Activity() {
                     0 -> AlertDialog.Builder(this).setTitle("Restore server backup?")
                         .setMessage("Current server files will be overwritten where the backup contains matching files. RustMC Host will create a safety backup first.")
                         .setNegativeButton("Cancel", null).setPositiveButton("Restore") { _, _ ->
+                            if (!ensureWorldServerStopped()) return@setPositiveButton
                             status.text = "● RESTORING BACKUP"
                             Thread {
                                 try {
@@ -1808,7 +1810,10 @@ class MainActivity : Activity() {
                 } ?: throw IllegalStateException("Could not open destination")
                 console.text = "Exported " + source.name
             } catch (e: Exception) { console.text = "Export failed: " + e.message }
-            finally { exportPendingFile = null }
+            finally {
+                exportPendingFile?.takeIf { it.parentFile?.canonicalFile == cacheDir.canonicalFile }?.delete()
+                exportPendingFile = null
+            }
             return
         }
         if (requestCode == 12 && resultCode == RESULT_OK && data?.data != null) {
@@ -2024,6 +2029,7 @@ class MainActivity : Activity() {
         val properties = buildString {
             append(prop("server-port", port))
             append(prop("motd", serverName.replace("\\", "\\\\").replace("\n", " ")))
+            append(prop("level-name", prefs.getString("levelName", "world") ?: "world"))
             append(prop("gamemode", prefs.getString("gamemode", "survival") ?: "survival"))
             append(prop("difficulty", prefs.getString("difficulty", "normal") ?: "normal"))
             append(prop("max-players", prefs.getString("maxPlayers", "20") ?: "20"))
