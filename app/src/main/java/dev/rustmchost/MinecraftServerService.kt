@@ -104,6 +104,7 @@ class MinecraftServerService : Service() {
         val profileId = config.profileId
         val base = File(filesDir, "servers/" + profileId).apply { mkdirs() }
         val logFile = File(base, "server.log")
+        val runningMarker = File(base, ".rustmc-host-running")
         try {
             val java = RuntimeInstaller.runtimePath(this, config.javaMajor)
             val jar = File(base, "server.jar")
@@ -162,6 +163,7 @@ class MinecraftServerService : Service() {
                 }
                 val child = builder.start()
                 session.process = child
+                runningMarker.writeText(System.currentTimeMillis().toString())
                 startMonitor(session, config.software)
                 var exitCode = -1
                 FileOutputStream(logFile, true).bufferedWriter().use { output ->
@@ -193,6 +195,7 @@ class MinecraftServerService : Service() {
             session.monitor = null
             session.process = null
             session.worker = null
+            runningMarker.delete()
             sessions.remove(profileId, session)
             if (sessions.isEmpty()) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -215,14 +218,21 @@ class MinecraftServerService : Service() {
     private fun startMonitor(session: ServerSession, software: String) {
         session.monitor?.interrupt()
         session.monitor = Thread {
+            var ticks = 0
+            val marker = File(filesDir, "servers/" + session.profileId + "/.rustmc-host-running")
             try {
                 while (session.process?.isAlive == true && !session.stopRequested) {
-                    Thread.sleep(30000)
+                    marker.writeText(System.currentTimeMillis().toString())
+                    Thread.sleep(10000)
                     if (session.process?.isAlive != true) break
-                    sendCommand(session, "list")
-                    if (software == "PAPER" || software == "PURPUR") sendCommand(session, "tps")
+                    ticks++
+                    if (ticks % 3 == 0) {
+                        sendCommand(session, "list")
+                        if (software == "PAPER" || software == "PURPUR") sendCommand(session, "tps")
+                    }
                 }
             } catch (_: InterruptedException) { }
+            catch (_: Exception) { }
         }.apply {
             name = "RustMC-Monitor-" + session.profileId
             isDaemon = true
@@ -270,6 +280,7 @@ class MinecraftServerService : Service() {
         sessions.values.toList().forEach { session ->
             session.stopRequested = true
             try { session.process?.destroy() } catch (_: Exception) { }
+            File(filesDir, "servers/" + session.profileId + "/.rustmc-host-running").delete()
         }
         super.onDestroy()
     }
