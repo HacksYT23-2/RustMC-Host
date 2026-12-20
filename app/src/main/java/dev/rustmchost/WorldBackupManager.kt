@@ -139,6 +139,11 @@ object BackupScheduler {
 class ServerBackupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val profileId = inputData.getString("profileId") ?: return Result.failure()
+        if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) return Result.failure()
+        val runningMarker = File(applicationContext.filesDir, "servers/" + profileId + "/.rustmc-host-running")
+        if (runningMarker.isFile && System.currentTimeMillis() - runningMarker.lastModified() in 0..45000L) {
+            return Result.retry()
+        }
         return try {
             val backup = WorldBackupManager.createBackup(applicationContext, profileId)
             Result.success(Data.Builder().putString("backupPath", backup.absolutePath).build())
