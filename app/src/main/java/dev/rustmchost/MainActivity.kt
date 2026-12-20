@@ -249,6 +249,11 @@ class MainActivity : Activity() {
             actionButton("Player management") { managePlayers() },
             actionButton("Health & diagnostics") { showDiagnostics() })
         page.addView(adminRow)
+        val monitorRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(monitorRow,
+            actionButton("Live performance") { showPerformanceMonitor() },
+            actionButton("Profile templates") { createProfile() })
+        page.addView(monitorRow)
 
         page.addView(section("Power"))
         val powerRow = row()
@@ -1350,6 +1355,99 @@ class MainActivity : Activity() {
         startService(Intent(this, MinecraftServerService::class.java)
             .setAction("command").putExtra("profileId", activeProfileId).putExtra("command", command))
         console.text = "> " + command
+    }
+
+    private fun showPerformanceMonitor() {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val body = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+        }
+        val ramSamples = mutableListOf<Float>()
+        val loadSamples = mutableListOf<Float>()
+        fun sparkline(values: List<Float>): String {
+            if (values.isEmpty()) return "collecting…"
+            val glyphs = "▁▂▃▄▅▆▇█"
+            val max = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
+            return values.joinToString("") { value ->
+                val index = ((value / max) * (glyphs.length - 1)).toInt().coerceIn(0, glyphs.length - 1)
+                glyphs[index].toString()
+            }
+        }
+        fun update() {
+            val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            val memory = android.app.ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memory)
+            val appMemory = try {
+                manager.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid())).firstOrNull()?.totalPss?.toLong()?.times(1024L) ?: 0L
+            } catch (_: Exception) { 0L }
+            val used = (memory.totalMem - memory.availMem).coerceAtLeast(0L)
+            val ramPercent = if (memory.totalMem > 0L) used.toFloat() / memory.totalMem.toFloat() else 0f
+            ramSamples.add(ramPercent.coerceIn(0f, 1f))
+            while (ramSamples.size > 24) ramSamples.removeAt(0)
+            val load = try {
+                File("/proc/loadavg").readText().trim().split(Regex("\\s+")).take(3).mapNotNull { it.toFloatOrNull() }
+            } catch (_: Exception) { emptyList() }
+            load.firstOrNull()?.let {
+                loadSamples.add(it)
+                while (loadSamples.size > 24) loadSamples.removeAt(0)
+            }
+            val serverBytes = try {
+                serverDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            } catch (_: Exception) { 0L }
+            val worldBytes = try {
+                File(serverDir, "world").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            } catch (_: Exception) { 0L }
+            val stat = android.os.StatFs(filesDir.absolutePath)
+            val batteryIntent = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val temperature = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            val tempText = if (temperature >= 0) String.format(java.util.Locale.US, "%.1f°C", temperature / 10f) else "Unavailable"
+            val state = profileRuntimeState(activeProfileId)
+            val java = RuntimeInstaller.runtimePath(this, javaMajor)
+            val loadText = if (load.size >= 3) load.joinToString(" / ") { String.format(java.util.Locale.US, "%.2f", it) } else "Unavailable"
+            body.text =
+                "LIVE DEVICE METRICS\\n" +
+                "Device RAM used: " + android.text.format.Formatter.formatFileSize(this, used) + " / " +
+                    android.text.format.Formatter.formatFileSize(this, memory.totalMem) + " (" + (ramPercent * 100).toInt() + "%)\\n" +
+                "Available RAM: " + android.text.format.Formatter.formatFileSize(this, memory.availMem) + "\\n" +
+                "RAM trend (last samples): " + sparkline(ramSamples) + "\\n" +
+                "Device load average 1m / 5m / 15m: " + loadText + "\\n" +
+                "Device CPU cores: " + Runtime.getRuntime().availableProcessors() + "\\n" +
+                "Battery temperature: " + tempText + "\\n\\n" +
+                "RUSTMC HOST APP\\n" +
+                "App memory (PSS): " + android.text.format.Formatter.formatFileSize(this, appMemory) + "\\n" +
+                "Runtime ABI: " + RuntimeInstaller.runtimeArch(this) + "\\n" +
+                "Selected Java: " + javaMajor + (if (java.exists()) " · installed" else " · missing") + "\\n\\n" +
+                "ACTIVE SERVER PROFILE\\n" +
+                "Profile: " + activeProfileId + " · " + state + "\\n" +
+                "Server directory: " + android.text.format.Formatter.formatFileSize(this, serverBytes) + "\\n" +
+                "World directory: " + android.text.format.Formatter.formatFileSize(this, worldBytes) + "\\n" +
+                "Free app storage: " + android.text.format.Formatter.formatFileSize(this, stat.availableBytes) + "\\n\\n" +
+                "Load trend: " + sparkline(loadSamples) + "\\n" +
+                "Note: device load average is not per-server CPU usage. App PSS excludes the separate Java server process."
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Live performance monitor")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Refresh now", null)
+            .create()
+        val updater = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                update()
+                handler.postDelayed(this, 5000)
+            }
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { update() }
+            update()
+            handler.postDelayed(updater, 5000)
+        }
+        dialog.setOnDismissListener { handler.removeCallbacks(updater) }
+        dialog.show()
     }
 
     private fun showDiagnostics() {
