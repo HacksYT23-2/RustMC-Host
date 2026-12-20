@@ -680,10 +680,9 @@ class MainActivity : Activity() {
                 })
                 addView(enabled)
             })
-            .setItems(arrayOf("Create backup now", "Browse / restore backups")) { _, which ->
-                if (which == 0) createProfileBackup() else browseProfileBackups()
-            }
             .setNegativeButton("Close", null)
+            .setNeutralButton("Browse backups") { _, _ -> browseProfileBackups() }
+            .setPositiveButton("Back up now") { _, _ -> createProfileBackup() }
             .show()
     }
 
