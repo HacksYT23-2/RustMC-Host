@@ -1280,9 +1280,17 @@ class MainActivity : Activity() {
         projectType: String,
         selected: ModrinthClient.FileVersion
     ) {
-        if (projectType == "plugin" && prefs.getString("software", "CUSTOM") !in listOf("PAPER", "PURPUR")) {
+        val software = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
+        if (projectType == "plugin" && software !in listOf("PAPER", "PURPUR")) {
             AlertDialog.Builder(this).setTitle("Plugin server required")
-                .setMessage("This profile is not using Paper or Purpur. Install the plugin only after switching to a compatible plugin server.")
+                .setMessage("This profile is not using Paper or Purpur. Installing this plugin may not work with the current server software.")
+                .setPositiveButton("Continue anyway") { _, _ -> downloadModrinthFile(projectType, selected) }
+                .setNegativeButton("Cancel", null).show()
+            return
+        }
+        if (projectType == "mod" && software !in listOf("FABRIC", "FORGE")) {
+            AlertDialog.Builder(this).setTitle("Mod loader required")
+                .setMessage("This profile is not using Fabric or Forge. Install a compatible mod loader before installing this mod.")
                 .setPositiveButton("Continue anyway") { _, _ -> downloadModrinthFile(projectType, selected) }
                 .setNegativeButton("Cancel", null).show()
             return
@@ -1295,11 +1303,19 @@ class MainActivity : Activity() {
             installModrinthModpack(selected)
             return
         }
+        if (!ensureWorldServerStopped()) return
         val software = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val destination = when (projectType) {
             "plugin" -> File(serverDir, "plugins")
             "mod" -> File(serverDir, "mods")
-            "datapack" -> File(serverDir, prefs.getString("levelName", "world") ?: "world").let { File(it, "datapacks") }
+            "datapack" -> {
+                val levelName = prefs.getString("levelName", "world") ?: "world"
+                if (!levelName.matches(Regex("[A-Za-z0-9._-]{1,48}"))) {
+                    console.text = "The selected world folder name is not safe for datapack installation."
+                    return
+                }
+                File(File(serverDir, levelName), "datapacks")
+            }
             else -> File(serverDir, "resourcepacks")
         }
         status.text = "● DOWNLOADING CONTENT"
