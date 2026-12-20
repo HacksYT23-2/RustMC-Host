@@ -498,7 +498,8 @@ class MainActivity : Activity() {
     }
 
     private fun cloneActiveProfile() {
-        if (status.text.toString().contains("RUNNING") || status.text.toString().contains("STARTING")) {
+        if (profileRuntimeState(activeProfileId) in listOf("RUNNING", "RESTARTING") ||
+            status.text.toString().contains("STARTING")) {
             AlertDialog.Builder(this).setTitle("Stop the server first")
                 .setMessage("Stop the active server before cloning so the world files are not copied while Minecraft is writing them.")
                 .setPositiveButton("OK", null).show()
@@ -2169,7 +2170,7 @@ class MainActivity : Activity() {
         return when {
             first >= 26 -> 25
             first > 1 -> 25
-            minor >= 20 && patch >= 5 -> 21
+            minor > 20 || (minor == 20 && patch >= 5) -> 21
             minor >= 18 -> 17
             minor == 17 -> 17
             minor >= 12 -> 8
@@ -2185,7 +2186,7 @@ class MainActivity : Activity() {
         val patch = match.groupValues[3].toIntOrNull() ?: 0
         return when {
             first >= 26 -> "Java 25 required by Minecraft 26.x"
-            minor >= 20 && patch >= 5 -> "Java 21 required by Minecraft 1.20.5–1.21.x"
+            minor > 20 || (minor == 20 && patch >= 5) -> "Java 21 required by Minecraft 1.20.5 and later 1.21.x releases"
             minor >= 18 -> "Java 17 required by Minecraft 1.18–1.20.4"
             minor == 17 -> "Java 16 minimum for Minecraft 1.17; Java 17 recommended"
             minor >= 12 -> "Java 8 minimum for Minecraft 1.12–1.16.5"
