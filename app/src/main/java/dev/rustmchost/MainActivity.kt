@@ -1540,7 +1540,7 @@ class MainActivity : Activity() {
     }
 
     private fun recommendedJavaMajor(minecraftVersion: String): Int? {
-        val match = Regex("^(\\\\d+)\\\\.(\\\\d+)(?:\\\\.(\\\\d+))?").find(minecraftVersion.trim()) ?: return null
+        val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim()) ?: return null
         val first = match.groupValues[1].toIntOrNull() ?: return null
         val minor = match.groupValues[2].toIntOrNull() ?: return null
         val patch = match.groupValues[3].toIntOrNull() ?: 0
@@ -1556,7 +1556,7 @@ class MainActivity : Activity() {
     }
 
     private fun javaMinimumNote(minecraftVersion: String): String {
-        val match = Regex("^(\\\\d+)\\\\.(\\\\d+)(?:\\\\.(\\\\d+))?").find(minecraftVersion.trim())
+        val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim())
             ?: return "Minecraft version not recognized. Java selection remains manual."
         val first = match.groupValues[1].toIntOrNull() ?: return "Minecraft version not recognized."
         val minor = match.groupValues[2].toIntOrNull() ?: return "Minecraft version not recognized."
