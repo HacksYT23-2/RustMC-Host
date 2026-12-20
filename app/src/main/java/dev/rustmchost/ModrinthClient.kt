@@ -40,7 +40,7 @@ object ModrinthClient {
         connection.setRequestProperty("Accept", "application/json")
         try {
             if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("Modrinth API returned HTTP \${connection.responseCode}")
+                throw IllegalStateException("Modrinth API returned HTTP ${connection.responseCode}")
             }
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
@@ -52,7 +52,7 @@ object ModrinthClient {
         val safeType = projectType.lowercase()
         require(safeType in setOf("mod", "plugin", "modpack", "datapack", "resourcepack"))
         val encoded = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20")
-        val facets = URLEncoder.encode("[[\\"project_type:$safeType\\"]]", "UTF-8")
+        val facets = URLEncoder.encode("[[\"project_type:$safeType\"]]", "UTF-8")
         val root = JSONObject(getText("$API/search?query=$encoded&facets=$facets&limit=30&index=relevance"))
         val hits = root.getJSONArray("hits")
         return (0 until hits.length()).map { index ->
@@ -69,7 +69,7 @@ object ModrinthClient {
     }
 
     fun versions(project: Project, gameVersion: String, loader: String): List<FileVersion> {
-        val root = JSONArray(getText("$API/project/\${project.id}/version"))
+        val root = JSONArray(getText("$API/project/${project.id}/version"))
         val result = mutableListOf<FileVersion>()
         for (index in 0 until root.length()) {
             val item = root.getJSONObject(index)
@@ -101,7 +101,7 @@ object ModrinthClient {
         if (array == null) emptyList() else (0 until array.length()).map { array.optString(it) }
 
     fun download(version: FileVersion, destinationDirectory: File): File {
-        val filename = version.fileName.substringAfterLast('/').substringAfterLast('\\\\')
+        val filename = version.fileName.substringAfterLast('/').substringAfterLast('\\')
         require(filename.matches(Regex("[A-Za-z0-9._+ -]{1,180}"))) { "Unsafe download filename" }
         require(version.downloadUrl.startsWith("https://")) { "Modrinth download URL must use HTTPS" }
         destinationDirectory.mkdirs()
@@ -114,7 +114,7 @@ object ModrinthClient {
         connection.setRequestProperty("User-Agent", USER_AGENT)
         try {
             if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("Download failed with HTTP \${connection.responseCode}")
+                throw IllegalStateException("Download failed with HTTP ${connection.responseCode}")
             }
             val declared = connection.contentLengthLong
             if (declared > 250L * 1024 * 1024) throw IllegalStateException("Download is larger than the 250 MB safety limit")
