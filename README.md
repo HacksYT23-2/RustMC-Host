@@ -31,7 +31,7 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - View and edit supported text configuration files up to 1 MB.
 - Create files and folders, rename and delete items, and export files through Android's document picker.
 - Create ZIP backups of server files, worlds, configuration, mods and plugins. Log files, cache folders and symlinks are excluded.
-- Restore a ZIP backup through a staging directory with ZIP path-traversal checks. A safety backup is created before restore.
+- Restore a ZIP backup through a separate staging directory with ZIP path-traversal checks and expanded-size limits, then atomically replace the profile. A safety backup is created before restore.
 - Import and export RustMC Host backup ZIPs between devices. Imported archives are checked for backup metadata and unsafe paths.
 - Schedule a daily automatic backup per profile with Android WorkManager. Scheduled backups wait until the server process is stopped; manual backup and restore also require a stopped server for safer world consistency.
 - Import, export, duplicate, switch and delete individual world folders. The manager detects worlds using `level.dat` and updates `level-name` in `server.properties` when a world is selected.
@@ -42,15 +42,15 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Filter version results by Minecraft version and loader where the project exposes that metadata.
 - Download selected compatible files into the active server profile's mods, plugins, modpacks, datapacks or resourcepacks directory.
 - Downloads require HTTPS, reject duplicate names, and have a 250 MB size limit.
-- Modpack archives are downloaded into the profile's `modpacks/` folder. Server-side modpack conversion and dependency installation are not yet automatic.
+- Install server-side `.mrpack` modpacks for Fabric and Forge. The installer reads pack dependencies, installs the declared server loader, downloads required server files, skips client-only and optional entries, verifies file SHA-1 hashes, and applies `overrides/` and `server-overrides/` safely. NeoForge and Quilt packs are detected but not installed automatically yet.
 - Resource packs are saved locally; the server's resource-pack URL still needs to be configured separately.
 
 ## Player tools and diagnostics
 
 - Send common kick, ban, pardon, OP, de-OP and whitelist commands from a player-management form.
 - Review device available RAM, total RAM, free storage, battery temperature and runtime ABI.
-- Live performance monitor shows device RAM/load trends, device load average, app PSS, active profile/world storage and battery temperature. It labels device-wide values separately from app-only memory; the current panel does not measure per-server CPU or child-process RSS.
-- Network diagnostics display local network addresses and whether the configured port can be bound locally. A free local port does not prove router or internet reachability.
+- Live performance monitor shows device RAM/load trends, device load average, app PSS, active profile/world storage and battery temperature. The service publishes each running server PID; where Android permits `/proc` reads, the panel also samples that Java child process RSS and CPU share. Restricted `/proc` values are reported as unavailable.
+- Network diagnostics display local network addresses and whether the configured port can be bound locally. A free local port does not prove router or internet reachability; UPnP forwarding and external reachability testing are not implemented yet.
 - Scan the latest server log for common Java memory, port, native linker, Mixin, mod-loading, missing-class and permission errors.
 
 ## Java runtimes
