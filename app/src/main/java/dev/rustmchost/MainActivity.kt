@@ -554,25 +554,76 @@ class MainActivity : Activity() {
     }
 
     private fun createProfile() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 8, 18, 0)
+        }
         val input = EditText(this).apply {
             hint = "Profile name (e.g. survival)"
-            val density = resources.displayMetrics.density
-            setPadding((16 * density).toInt(), (13 * density).toInt(), (16 * density).toInt(), (13 * density).toInt())
+            setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(127, 139, 157))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.rgb(31, 38, 52))
-                cornerRadius = 16 * density
-                setStroke((1 * density).toInt(), Color.rgb(48, 58, 75))
-            }
         }
-        AlertDialog.Builder(this).setTitle("New server profile").setView(input)
+        val templates = listOf(
+            "Blank profile",
+            "Vanilla Survival",
+            "Paper SMP",
+            "Purpur SMP",
+            "Fabric Modded",
+            "Forge Modded"
+        )
+        val templatePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, templates)
+        }
+        val gameVersion = EditText(this).apply {
+            hint = "Minecraft version"
+            setText(version)
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+        }
+        form.addView(TextView(this).apply { text = "PROFILE NAME"; setTextColor(Color.LTGRAY) })
+        form.addView(input)
+        form.addView(TextView(this).apply { text = "SERVER TEMPLATE"; setTextColor(Color.LTGRAY); setPadding(0, 12, 0, 0) })
+        form.addView(templatePicker)
+        form.addView(TextView(this).apply { text = "MINECRAFT VERSION"; setTextColor(Color.LTGRAY); setPadding(0, 12, 0, 0) })
+        form.addView(gameVersion)
+        AlertDialog.Builder(this).setTitle("Create server profile").setView(form)
             .setNegativeButton("Cancel", null).setPositiveButton("Create") { _, _ ->
                 val id = input.text.toString().trim().lowercase()
                     .replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(32)
                 if (id.isBlank()) { console.text = "Enter a valid profile name."; return@setPositiveButton }
+                if (!gameVersion.text.toString().trim().matches(Regex("[0-9A-Za-z._ -]{1,32}"))) {
+                    console.text = "Enter a valid Minecraft version."
+                    return@setPositiveButton
+                }
                 val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toMutableSet() ?: mutableSetOf("default")
                 if (ids.contains(id)) { console.text = "That profile already exists."; return@setPositiveButton }
+                val versionText = gameVersion.text.toString().trim()
+                val template = when (templatePicker.selectedItemPosition) {
+                    1 -> "VANILLA"
+                    2 -> "PAPER"
+                    3 -> "PURPUR"
+                    4 -> "FABRIC"
+                    5 -> "FORGE"
+                    else -> "CUSTOM"
+                }
+                val recommendedJava = recommendedJavaMajor(versionText) ?: 21
+                val profileJava = if (template == "FORGE" && versionText == "1.20.1") 17 else recommendedJava
+                getSharedPreferences("profile_" + id, MODE_PRIVATE).edit()
+                    .putString("name", input.text.toString().trim())
+                    .putString("version", versionText)
+                    .putString("software", template)
+                    .putInt("javaMajor", profileJava)
+                    .putString("heap", "2G")
+                    .putString("xms", "512M")
+                    .putString("jvmFlags", "-XX:+UseG1GC")
+                    .putString("gamemode", "survival")
+                    .putString("difficulty", "normal")
+                    .putString("maxPlayers", "20")
+                    .putString("viewDistance", "8")
+                    .putString("simulationDistance", "6")
+                    .putBoolean("eula", false)
+                    .apply()
                 ids.add(id)
                 profileRegistry.edit().putStringSet("ids", ids).putString("active", id).apply()
                 activeProfileId = id
