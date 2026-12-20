@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         page.addView(section("Server controls"))
         val profileRow = row()
         addPair(profileRow,
-            actionButton("Profiles") { manageProfiles() },
+            actionButton("Server manager") { manageProfiles() },
             actionButton("File manager") { openServerDirectory(serverDir) })
         page.addView(profileRow)
         val softwareRow = row().apply { setPadding(0, dp(10), 0, 0) }
@@ -289,7 +289,44 @@ class MainActivity : Activity() {
             v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
             insets
         }
-        refreshProfile(); setContentView(root)
+        refreshProfile()
+        setContentView(root)
+        restoreActiveProfileState()
+    }
+
+    private fun profileRuntimeState(profileId: String): String {
+        val log = File(filesDir, "servers/" + profileId + "/server.log")
+        if (!log.isFile) return if (File(filesDir, "servers/" + profileId + "/server.jar").isFile) "READY" else "NOT SET UP"
+        val content = try { log.readText().takeLast(60000) } catch (_: Exception) { return "UNKNOWN" }
+        val started = content.lastIndexOf("--- RustMC Host started ---")
+        val exited = content.lastIndexOf("--- Server process exited:")
+        val error = content.lastIndexOf("RustMC Host launch error:")
+        val restart = content.lastIndexOf("Restarting in ")
+        return when {
+            started > exited && started > error -> "RUNNING"
+            restart > exited && restart > started -> "RESTARTING"
+            error > started && error > exited -> "ERROR"
+            exited >= 0 -> "STOPPED"
+            else -> "UNKNOWN"
+        }
+    }
+
+    private fun restoreActiveProfileState() {
+        val log = File(serverDir, "server.log")
+        if (!log.isFile) {
+            status.text = "● STOPPED"
+            return
+        }
+        val content = try { log.readText() } catch (_: Exception) { "" }
+        console.text = content.takeLast(18000)
+        updateMetrics(content)
+        when (profileRuntimeState(activeProfileId)) {
+            "RUNNING" -> { status.text = "● RUNNING"; startWatching() }
+            "RESTARTING" -> { status.text = "● RESTARTING"; startWatching() }
+            "ERROR" -> status.text = "● LAUNCH FAILED"
+            "STOPPED" -> status.text = "● STOPPED"
+            else -> status.text = "● STOPPED"
+        }
     }
 
     private fun startWatching() {
@@ -302,8 +339,26 @@ class MainActivity : Activity() {
 
     private fun manageProfiles() {
         val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toList()?.sorted() ?: listOf("default")
-        AlertDialog.Builder(this).setTitle("Select server profile")
-            .setItems(ids.toTypedArray()) { _, which ->
+        val running = ids.count { profileRuntimeState(it) == "RUNNING" || profileRuntimeState(it) == "RESTARTING" }
+        val labels = ids.map { id ->
+            val profilePrefs = getSharedPreferences("profile_" + id, MODE_PRIVATE)
+            val profileName = profilePrefs.getString("name", id) ?: id
+            val profileVersion = profilePrefs.getString("version", "unknown") ?: "unknown"
+            val profilePort = profilePrefs.getString("port", "25565") ?: "25565"
+            val icon = when (profileRuntimeState(id)) {
+                "RUNNING" -> "● RUNNING"
+                "RESTARTING" -> "◌ RESTARTING"
+                "ERROR" -> "✕ ERROR"
+                "STOPPED" -> "○ STOPPED"
+                "READY" -> "◇ READY"
+                else -> "? NOT SET UP"
+            }
+            icon + "   " + profileName + "\n" + id + "  ·  MC " + profileVersion + "  ·  Port " + profilePort
+        }
+        val summary = running.toString() + " server(s) running simultaneously. Select a profile to switch the dashboard. Other profiles keep running in the background."
+        AlertDialog.Builder(this).setTitle("Server manager · " + ids.size + " profiles")
+            .setMessage(summary)
+            .setItems(labels.toTypedArray()) { _, which ->
                 activeProfileId = ids[which]
                 profileRegistry.edit().putString("active", activeProfileId).apply()
                 recreate()
