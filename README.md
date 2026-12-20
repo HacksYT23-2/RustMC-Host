@@ -23,6 +23,30 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Forge lists Minecraft versions with Forge artifacts in Forge Maven metadata.
 - The browser is searchable, displays version categories, and still allows manual version entry. Server software availability is controlled by each upstream provider.
 
+## File manager and backups
+
+- Browse the active server profile directory from inside the app.
+- View and edit supported text configuration files up to 1 MB.
+- Create files and folders, rename and delete items, and export files through Android's document picker.
+- Create ZIP backups of server files, worlds, configuration, mods and plugins. Log files and cache folders are excluded.
+- Restore a ZIP backup through a staging directory with ZIP path-traversal checks. A safety backup is created before restore.
+- Schedule a daily automatic backup per profile with Android WorkManager.
+
+## Modrinth browser
+
+- Search Modrinth mods, plugins, modpacks, datapacks and resource packs.
+- Filter version results by Minecraft version and loader where the project exposes that metadata.
+- Download selected compatible files into the active server profile's mods, plugins, modpacks, datapacks or resourcepacks directory.
+- Downloads require HTTPS, reject duplicate names, and have a 250 MB size limit.
+- Modpack archives are downloaded into the profile's `modpacks/` folder. Server-side modpack conversion and dependency installation are not yet automatic.
+- Resource packs are saved locally; the server's resource-pack URL still needs to be configured separately.
+
+## Player tools and diagnostics
+
+- Send common kick, ban, pardon, OP, de-OP and whitelist commands from a player-management form.
+- Review device available RAM, total RAM, free storage, battery temperature and runtime ABI.
+- Scan the latest server log for common Java memory, port, native linker, Mixin, mod-loading, missing-class and permission errors.
+
 ## Java runtimes
 
 - Select Java 8, 17, 21, 22, or 25 per profile.
