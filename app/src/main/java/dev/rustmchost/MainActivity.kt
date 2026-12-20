@@ -1422,6 +1422,62 @@ class MainActivity : Activity() {
         val xmx = field("Maximum heap (e.g. 2G, 4G)", heap)
         val javaOptions = field("Extra JVM flags (space-separated)", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
         val javaPicker = spinner(RuntimeInstaller.supportedMajors.map { "Java $it" }, "Java $javaMajor")
+        val presetPicker = spinner(
+            listOf("Custom JVM settings", "Low-memory · 1 GB max", "Balanced · 2 GB max", "Performance · 3 GB max"),
+            prefs.getString("jvmPreset", "Custom JVM settings") ?: "Custom JVM settings"
+        )
+        val javaRecommendation = TextView(this).apply {
+            text = javaRecommendationText(version)
+            textSize = 12f
+            setTextColor(Color.rgb(170, 180, 196))
+            setPadding(0, 6, 0, 6)
+        }
+        val recommendJava = Button(this).apply {
+            text = "Auto-select Java for this Minecraft version"
+            isAllCaps = false
+            setOnClickListener {
+                val recommended = recommendedJavaMajor(ver.text.toString())
+                if (recommended == null) {
+                    javaRecommendation.text = "Could not determine a Java recommendation for this version. Choose manually."
+                } else {
+                    val position = RuntimeInstaller.supportedMajors.indexOf(recommended)
+                    if (position < 0) {
+                        javaRecommendation.text = "This version recommends Java $recommended, which is not supported by the current runtime catalog."
+                    } else {
+                        javaPicker.setSelection(position)
+                        javaRecommendation.text = javaRecommendationText(ver.text.toString())
+                    }
+                }
+            }
+        }
+        val applyPreset = Button(this).apply {
+            text = "Apply JVM preset"
+            isAllCaps = false
+            setOnClickListener {
+                when (presetPicker.selectedItemPosition) {
+                    1 -> {
+                        xms.setText("256M")
+                        xmx.setText("1G")
+                        javaOptions.setText("-XX:+UseG1GC -XX:MaxGCPauseMillis=250")
+                    }
+                    2 -> {
+                        xms.setText("512M")
+                        xmx.setText("2G")
+                        javaOptions.setText("-XX:+UseG1GC")
+                    }
+                    3 -> {
+                        xms.setText("1G")
+                        xmx.setText("3G")
+                        javaOptions.setText("-XX:+UseG1GC -XX:MaxGCPauseMillis=150")
+                    }
+                    else -> {
+                        console.text = "Custom JVM settings left unchanged."
+                        return@setOnClickListener
+                    }
+                }
+                console.text = "Applied " + presetPicker.selectedItem.toString() + ". Adjust heap values to fit available device RAM."
+            }
+        }
         val gamemode = spinner(listOf("survival", "creative", "adventure", "spectator"), prefs.getString("gamemode", "survival") ?: "survival")
         val difficulty = spinner(listOf("peaceful", "easy", "normal", "hard"), prefs.getString("difficulty", "normal") ?: "normal")
         val maxPlayers = field("Max players", prefs.getString("maxPlayers", "20") ?: "20")
@@ -1439,7 +1495,13 @@ class MainActivity : Activity() {
         heading("Server profile")
         listOf(n, ver, p).forEach { form.addView(it) }
         heading("Java / JVM memory")
-        form.addView(TextView(this).apply { text = "Java runtime (8/17/21/22/25)"; setTextColor(Color.WHITE) }); form.addView(javaPicker)
+        form.addView(TextView(this).apply { text = "Java runtime (8/17/21/22/25)"; setTextColor(Color.WHITE) })
+        form.addView(javaPicker)
+        form.addView(javaRecommendation)
+        form.addView(recommendJava)
+        form.addView(TextView(this).apply { text = "JVM preset"; setTextColor(Color.WHITE); setPadding(0, 8, 0, 2) })
+        form.addView(presetPicker)
+        form.addView(applyPreset)
         listOf(xms, xmx, javaOptions).forEach { form.addView(it) }
         form.addView(TextView(this).apply { text = "Extra flags are passed as individual arguments. Do not include -Xms or -Xmx here."; setTextColor(Color.LTGRAY); textSize = 12f })
         heading("Minecraft server settings")
@@ -1471,9 +1533,48 @@ class MainActivity : Activity() {
                     .putString("maxPlayers", players.toString()).putString("viewDistance", vd.toString())
                     .putString("simulationDistance", sd.toString()).putBoolean("onlineMode", onlineMode.isChecked)
                     .putBoolean("pvp", pvp.isChecked).putBoolean("commandBlocks", commandBlocks.isChecked)
-                    .putBoolean("autoRestart", autoRestart.isChecked).apply()
+                    .putBoolean("autoRestart", autoRestart.isChecked)
+                    .putString("jvmPreset", presetPicker.selectedItem.toString()).apply()
                 writeProperties(); refreshProfile()
             }.show()
+    }
+
+    private fun recommendedJavaMajor(minecraftVersion: String): Int? {
+        val match = Regex("^(\\\\d+)\\\\.(\\\\d+)(?:\\\\.(\\\\d+))?").find(minecraftVersion.trim()) ?: return null
+        val first = match.groupValues[1].toIntOrNull() ?: return null
+        val minor = match.groupValues[2].toIntOrNull() ?: return null
+        val patch = match.groupValues[3].toIntOrNull() ?: 0
+        return when {
+            first >= 26 -> 25
+            first > 1 -> 25
+            minor >= 20 && patch >= 5 -> 21
+            minor >= 18 -> 17
+            minor == 17 -> 17
+            minor >= 12 -> 8
+            else -> 8
+        }
+    }
+
+    private fun javaMinimumNote(minecraftVersion: String): String {
+        val match = Regex("^(\\\\d+)\\\\.(\\\\d+)(?:\\\\.(\\\\d+))?").find(minecraftVersion.trim())
+            ?: return "Minecraft version not recognized. Java selection remains manual."
+        val first = match.groupValues[1].toIntOrNull() ?: return "Minecraft version not recognized."
+        val minor = match.groupValues[2].toIntOrNull() ?: return "Minecraft version not recognized."
+        val patch = match.groupValues[3].toIntOrNull() ?: 0
+        return when {
+            first >= 26 -> "Java 25 required by Minecraft 26.x"
+            minor >= 20 && patch >= 5 -> "Java 21 required by Minecraft 1.20.5–1.21.x"
+            minor >= 18 -> "Java 17 required by Minecraft 1.18–1.20.4"
+            minor == 17 -> "Java 16 minimum for Minecraft 1.17; Java 17 recommended"
+            minor >= 12 -> "Java 8 minimum for Minecraft 1.12–1.16.5"
+            else -> "Java 8 is the best available bundled option for this older version"
+        }
+    }
+
+    private fun javaRecommendationText(minecraftVersion: String): String {
+        val recommended = recommendedJavaMajor(minecraftVersion)
+            ?: return "Enter a Minecraft release such as 1.20.1 or 26.1 to see a Java recommendation."
+        return "Recommended Java $recommended · " + javaMinimumNote(minecraftVersion)
     }
 
     private fun writeProperties() {
