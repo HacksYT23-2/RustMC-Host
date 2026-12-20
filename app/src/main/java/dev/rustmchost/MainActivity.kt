@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private var baseline = 0
     private var versionPickerDialog: AlertDialog? = null
     private var exportPendingFile: File? = null
+    private var commandHistory = mutableListOf<String>()
+    private var commandHistoryIndex = -1
     private val poller = object : Runnable {
         override fun run() {
             if (!watching) return
@@ -94,6 +96,7 @@ class MainActivity : Activity() {
         heap = prefs.getString("heap", heap) ?: heap
         port = prefs.getString("port", port) ?: port
         eula = prefs.getBoolean("eula", false)
+        commandHistory = prefs.getString("commandHistory", "")?.split(10.toChar()).orEmpty().filter { it.isNotBlank() }.takeLast(50).toMutableList()
         val bg = Color.rgb(12, 15, 22)
         val surface = Color.rgb(23, 28, 39)
         val surfaceRaised = Color.rgb(31, 38, 52)
@@ -275,12 +278,33 @@ class MainActivity : Activity() {
             setSingleLine(true)
             setPadding(dp(16), dp(13), dp(16), dp(13))
             background = rounded(surfaceRaised, 17, Color.rgb(48, 58, 75))
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                        recallCommandHistory(-1)
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        recallCommandHistory(1)
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
         page.addView(commandInput, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         page.addView(actionButton("Send command", accent) { sendServerCommand() },
             LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        val quickCommandRow = row().apply { setPadding(0, dp(8), 0, 0) }
+        addPair(quickCommandRow,
+            actionButton("List players") { sendCommandToService("list") },
+            actionButton("Save world") { sendCommandToService("save-all flush") })
+        page.addView(quickCommandRow)
+        page.addView(actionButton("Command history", surfaceRaised) { showCommandHistory() },
+            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
         page.addView(actionButton("Refresh console", surfaceRaised) { refreshLog() },
-            LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
 
         scrollRoot.addView(page)
         root.addView(scrollRoot, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1577,10 +1601,47 @@ class MainActivity : Activity() {
     private fun sendServerCommand() {
         val command = commandInput.text.toString().trim()
         if (command.isBlank()) return
-        val intent = Intent(this, MinecraftServerService::class.java)
-            .setAction("command").putExtra("profileId", activeProfileId).putExtra("command", command)
-        startService(intent)
+        rememberCommand(command)
+        sendCommandToService(command)
         commandInput.text.clear()
+    }
+
+    private fun rememberCommand(command: String) {
+        if (command.isBlank() || command.contains(10.toChar()) || command.contains(13.toChar())) return
+        if (commandHistory.lastOrNull() != command) commandHistory.add(command)
+        while (commandHistory.size > 50) commandHistory.removeAt(0)
+        prefs.edit().putString("commandHistory", commandHistory.joinToString(10.toChar().toString())).apply()
+        commandHistoryIndex = commandHistory.size
+    }
+
+    private fun recallCommandHistory(direction: Int) {
+        if (commandHistory.isEmpty()) return
+        commandHistoryIndex = (commandHistoryIndex + direction).coerceIn(0, commandHistory.size)
+        commandInput.setText(commandHistory.getOrNull(commandHistoryIndex) ?: "")
+        commandInput.setSelection(commandInput.text.length)
+    }
+
+    private fun showCommandHistory() {
+        if (commandHistory.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Command history")
+                .setMessage("Commands sent from this profile will appear here.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val items = commandHistory.asReversed()
+        AlertDialog.Builder(this).setTitle("Command history · " + items.size)
+            .setItems(items.toTypedArray()) { _, which ->
+                commandInput.setText(items[which])
+                commandInput.setSelection(commandInput.text.length)
+                commandInput.requestFocus()
+            }
+            .setNeutralButton("Clear history") { _, _ ->
+                commandHistory.clear()
+                commandHistoryIndex = 0
+                prefs.edit().remove("commandHistory").apply()
+                console.text = "Command history cleared for profile " + activeProfileId
+            }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun updateMetrics(logText: String) {
