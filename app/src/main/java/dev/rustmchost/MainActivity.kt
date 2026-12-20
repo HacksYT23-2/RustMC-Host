@@ -920,11 +920,82 @@ class MainActivity : Activity() {
                     setPadding(0, 0, 0, 12)
                 })
                 addView(enabled)
+                addView(Button(this@MainActivity).apply {
+                    text = "Import backup ZIP from device"
+                    isAllCaps = false
+                    setOnClickListener { importBackupFromDevice() }
+                })
             })
             .setNegativeButton("Close", null)
             .setNeutralButton("Browse backups") { _, _ -> browseProfileBackups() }
             .setPositiveButton("Back up now") { _, _ -> createProfileBackup() }
             .show()
+    }
+
+    private fun importBackupFromDevice() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+        }, 12)
+    }
+
+    private fun importBackupUri(uri: android.net.Uri) {
+        val directory = WorldBackupManager.backupDirectory(this, activeProfileId)
+        val destination = File(directory, activeProfileId + "-imported-" + System.currentTimeMillis() + ".zip")
+        val temporary = File(directory, destination.name + ".part")
+        status.text = "● IMPORTING BACKUP"
+        Thread {
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    java.io.FileOutputStream(temporary).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 2L * 1024 * 1024 * 1024) {
+                                throw IllegalStateException("Backup ZIP exceeds the 2 GB import limit")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                } ?: throw IllegalStateException("Could not read the selected ZIP")
+                var hasMetadata = false
+                java.util.zip.ZipFile(temporary).use { zip ->
+                    val entries = zip.entries()
+                    var count = 0
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        count++
+                        if (count > 100000) throw IllegalStateException("Backup contains too many entries")
+                        val name = entry.name.replace('\\', '/')
+                        if (name.startsWith("/") || name.split('/').any { it == ".." } || name.contains(":")) {
+                            throw SecurityException("Unsafe ZIP entry: " + name)
+                        }
+                        if (name == "rustmc-backup.properties") {
+                            val metadata = zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                            if (!metadata.contains("format=rustmc-backup-v1")) {
+                                throw IllegalStateException("This ZIP is not a RustMC Host backup")
+                            }
+                            hasMetadata = true
+                        }
+                    }
+                }
+                if (!hasMetadata) throw IllegalStateException("Backup metadata file is missing")
+                if (!temporary.renameTo(destination)) throw IllegalStateException("Could not save imported backup")
+                runOnUiThread {
+                    status.text = "● BACKUP IMPORTED"
+                    console.text = "Imported " + destination.name + ". Use Files & backups → Browse backups to restore it."
+                }
+            } catch (e: Exception) {
+                temporary.delete()
+                runOnUiThread {
+                    status.text = "● BACKUP IMPORT FAILED"
+                    console.text = "Backup import error: " + e.message
+                }
+            }
+        }.start()
     }
 
     private fun createProfileBackup() {
@@ -1305,6 +1376,10 @@ class MainActivity : Activity() {
                 console.text = "Exported " + source.name
             } catch (e: Exception) { console.text = "Export failed: " + e.message }
             finally { exportPendingFile = null }
+            return
+        }
+        if (requestCode == 12 && resultCode == RESULT_OK && data?.data != null) {
+            importBackupUri(data.data!!)
             return
         }
         if (requestCode != 10 || resultCode != RESULT_OK || data?.data == null) return
