@@ -359,13 +359,100 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Server manager · " + ids.size + " profiles")
             .setMessage(summary)
             .setItems(labels.toTypedArray()) { _, which ->
-                activeProfileId = ids[which]
-                profileRegistry.edit().putString("active", activeProfileId).apply()
-                recreate()
+                showProfileActions(ids[which])
             }
             .setPositiveButton("Create profile") { _, _ -> createProfile() }
             .setNeutralButton("Clone active") { _, _ -> cloneActiveProfile() }
             .setNegativeButton("Close", null).show()
+    }
+
+    private fun showProfileActions(profileId: String) {
+        val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+        val profileName = profilePrefs.getString("name", profileId) ?: profileId
+        val state = profileRuntimeState(profileId)
+        val options = arrayOf("Switch dashboard to this profile", "Start this server", "Stop this server", "View server log")
+        AlertDialog.Builder(this).setTitle(profileName + " · " + state)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        activeProfileId = profileId
+                        profileRegistry.edit().putString("active", profileId).apply()
+                        recreate()
+                    }
+                    1 -> startServerForProfile(profileId)
+                    2 -> stopServerForProfile(profileId)
+                    3 -> {
+                        val log = File(filesDir, "servers/" + profileId + "/server.log")
+                        val preview = if (log.isFile) log.readText().takeLast(12000) else "No server log yet."
+                        AlertDialog.Builder(this).setTitle(profileId + " · server.log")
+                            .setMessage(preview).setPositiveButton("Close", null).show()
+                    }
+                }
+            }
+            .setNegativeButton("Back") { _, _ -> manageProfiles() }
+            .show()
+    }
+
+    private fun startServerForProfile(profileId: String) {
+        if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) return
+        val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+        val base = File(filesDir, "servers/" + profileId).apply { mkdirs() }
+        val software = profilePrefs.getString("software", "CUSTOM") ?: "CUSTOM"
+        val forgeId = profilePrefs.getString("forgeId", "") ?: ""
+        val javaMajor = profilePrefs.getInt("javaMajor", 21)
+        val runtime = RuntimeInstaller.runtimePath(this, javaMajor)
+        val eulaAccepted = profilePrefs.getBoolean("eula", false)
+        val jarFile = File(base, "server.jar")
+        val argsFile = File(base, "libraries/net/minecraftforge/forge/" + forgeId + "/unix_args.txt")
+        if (software == "FORGE") {
+            if (forgeId.isBlank() || !argsFile.isFile) {
+                console.text = "Forge server installation is incomplete for profile " + profileId
+                return
+            }
+        } else if (!jarFile.isFile) {
+            console.text = "Profile " + profileId + " has no server JAR. Download software or import a JAR first."
+            return
+        }
+        if (!runtime.isFile || !runtime.canExecute()) {
+            console.text = "Java " + javaMajor + " is not installed for profile " + profileId
+            return
+        }
+        if (!eulaAccepted) {
+            console.text = "Accept the Minecraft EULA in settings for profile " + profileId + " before starting it."
+            return
+        }
+        val intent = Intent(this, MinecraftServerService::class.java)
+            .putExtra("profileId", profileId)
+            .putExtra("software", software)
+            .putExtra("forgeId", forgeId)
+            .putExtra("javaMajor", javaMajor)
+            .putExtra("heap", profilePrefs.getString("heap", "2G") ?: "2G")
+            .putExtra("xms", profilePrefs.getString("xms", "512M") ?: "512M")
+            .putExtra("jvmFlags", profilePrefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
+            .putExtra("autoRestart", profilePrefs.getBoolean("autoRestart", false))
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            if (profileId == activeProfileId) {
+                status.text = "● STARTING"
+                startWatching()
+                console.text = "Starting profile " + profileId + "…"
+            } else {
+                console.text = "Start requested for profile " + profileId
+            }
+        } catch (e: Exception) {
+            console.text = "Could not start " + profileId + ": " + e.message
+        }
+    }
+
+    private fun stopServerForProfile(profileId: String) {
+        startService(Intent(this, MinecraftServerService::class.java)
+            .setAction("stop").putExtra("profileId", profileId))
+        if (profileId == activeProfileId) {
+            status.text = "● STOP REQUESTED"
+            startWatching()
+        } else {
+            console.text = "Stop requested for profile " + profileId
+        }
     }
 
     private fun cloneActiveProfile() {
