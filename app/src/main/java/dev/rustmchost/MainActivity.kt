@@ -1643,7 +1643,7 @@ class MainActivity : Activity() {
             ramSamples.add(ramPercent.coerceIn(0f, 1f))
             while (ramSamples.size > 24) ramSamples.removeAt(0)
             val load = try {
-                File("/proc/loadavg").readText().trim().split(Regex("\\s+")).take(3).mapNotNull { it.toFloatOrNull() }
+                File("/proc/loadavg").readText().trim().split(Regex("""\\s+""")).take(3).mapNotNull { it.toFloatOrNull() }
             } catch (_: Exception) { emptyList() }
             load.firstOrNull()?.let {
                 loadSamples.add(it)
