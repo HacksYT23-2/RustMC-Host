@@ -1298,7 +1298,7 @@ class MainActivity : Activity() {
         val destination = when (projectType) {
             "plugin" -> File(serverDir, "plugins")
             "mod" -> File(serverDir, "mods")
-            "datapack" -> File(serverDir, "world/datapacks")
+            "datapack" -> File(serverDir, prefs.getString("levelName", "world") ?: "world").let { File(it, "datapacks") }
             else -> File(serverDir, "resourcepacks")
         }
         status.text = "● DOWNLOADING CONTENT"
@@ -1320,79 +1320,162 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun copyProfileToModpackStaging(source: File, destination: File) {
+        if (!source.isDirectory) throw IllegalStateException("Active profile directory is missing")
+        if (!destination.mkdirs()) throw IllegalStateException("Could not create modpack staging directory")
+        val excluded = setOf("logs", "crash-reports", "backups", "cache")
+        source.walkTopDown().forEach { item ->
+            if (item == source) return@forEach
+            val relative = item.relativeTo(source)
+            if (relative.path.split(File.separator).any { it in excluded } ||
+                item.name == ".rustmc-host-running" || item.name.endsWith(".part") ||
+                java.nio.file.Files.isSymbolicLink(item.toPath())) return@forEach
+            val target = File(destination, relative.path)
+            if (item.isDirectory) {
+                target.mkdirs()
+            } else {
+                target.parentFile?.mkdirs()
+                item.inputStream().use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
+    }
+
+    private fun clearExistingModpackFiles(staging: File) {
+        val managed = listOf(
+            "server.jar", "libraries", "mods", "config", "defaultconfigs",
+            "kubejs", "scripts", "plugins", "run.sh", "run.bat",
+            "user_jvm_args.txt", "unix_args.txt"
+        )
+        managed.forEach { name ->
+            val target = File(staging, name)
+            if (target.exists()) {
+                if (!target.deleteRecursively()) {
+                    throw IllegalStateException("Could not replace existing modpack file: " + name)
+                }
+            }
+        }
+    }
+
+    private fun commitModpackStaging(staging: File) {
+        val original = serverDir.canonicalFile
+        val parent = original.parentFile ?: throw IllegalStateException("Invalid server profile path")
+        val displaced = File(parent, "." + activeProfileId + "-before-modpack-" + System.currentTimeMillis())
+        if (!original.renameTo(displaced)) {
+            throw IllegalStateException("Could not move the existing profile aside for safe modpack installation")
+        }
+        if (!staging.renameTo(original)) {
+            displaced.renameTo(original)
+            throw IllegalStateException("Could not activate the staged modpack profile; previous profile was restored")
+        }
+        displaced.deleteRecursively()
+    }
+
     private fun installModrinthModpack(selected: ModrinthClient.FileVersion) {
         if (!ensureWorldServerStopped()) return
         if (!selected.fileName.endsWith(".mrpack", true)) {
             console.text = "The selected Modrinth project file is not a .mrpack archive."
             return
         }
-        status.text = "● DOWNLOADING MODPACK"
+        val profileId = activeProfileId
+        val profileRoot = serverDir
+        status.text = "● PREPARING MODPACK"
         Thread {
-            var archive: File? = null
+            var staging: File? = null
             try {
-                val destination = File(serverDir, "modpacks")
-                archive = ModrinthClient.download(selected, destination)
+                val archiveDirectory = File(profileRoot, "modpacks")
+                val archive = ModrinthClient.download(selected, archiveDirectory)
                 val metadata = ModrinthModpackInstaller.inspect(archive)
                 val software = when (metadata.loaderId) {
                     "fabric-loader" -> "FABRIC"
                     "forge" -> "FORGE"
                     else -> throw IllegalStateException("Unsupported modpack loader: " + metadata.loaderId)
                 }
-                val javaMajor = recommendedJavaMajor(metadata.minecraftVersion)
+                val requiredJava = recommendedJavaMajor(metadata.minecraftVersion)
                     ?: throw IllegalStateException("Could not choose Java for Minecraft " + metadata.minecraftVersion)
-                if (javaMajor !in RuntimeInstaller.downloadableMajors) {
+                if (requiredJava !in RuntimeInstaller.downloadableMajors) {
                     throw IllegalStateException(
-                        "The pack recommends Java " + javaMajor +
-                            ", but no automatic Android runtime is published for this version. Install a compatible runtime manually."
+                        "This pack recommends Java " + requiredJava +
+                            ", but an automatic Android runtime is not available. Install a compatible runtime manually."
                     )
                 }
 
-                val existingFiles = serverDir.listFiles()?.any { it != destination } ?: false
-                val safetyBackup = if (existingFiles) {
-                    runOnUiThread { console.text = "Creating a safety backup before installing " + metadata.name + "…" }
-                    WorldBackupManager.createBackup(this, activeProfileId)
+                runOnUiThread {
+                    console.text = "Creating a safety backup of profile " + profileId + "…"
+                }
+                val safetyBackup = if (profileRoot.listFiles()?.isNotEmpty() == true) {
+                    WorldBackupManager.createBackup(this, profileId)
                 } else null
 
-                val javaBinary = RuntimeInstaller.runtimePath(this, javaMajor)
-                if (!javaBinary.isFile || !javaBinary.canExecute()) {
-                    runOnUiThread { console.text = "Installing Java " + javaMajor + " for modpack…" }
-                    RuntimeInstaller.install(this, javaMajor) { message ->
+                val javaBeforeInstall = RuntimeInstaller.runtimePath(this, requiredJava)
+                if (!javaBeforeInstall.isFile || !javaBeforeInstall.canExecute()) {
+                    runOnUiThread { console.text = "Installing Java " + requiredJava + " for " + metadata.name + "…" }
+                    RuntimeInstaller.install(this, requiredJava) { message ->
                         runOnUiThread { console.text = message }
                     }
                 }
-                val selectedJava = RuntimeInstaller.runtimePath(this, javaMajor)
+                val selectedJava = RuntimeInstaller.runtimePath(this, requiredJava)
                 if (!selectedJava.isFile || !selectedJava.canExecute()) {
-                    throw IllegalStateException("Java " + javaMajor + " runtime did not install correctly.")
+                    throw IllegalStateException("Java " + requiredJava + " runtime did not install correctly.")
                 }
 
-                val installResult = if (software == "FABRIC") {
+                staging = File(
+                    profileRoot.parentFile,
+                    "." + profileId + "-modpack-staging-" + System.currentTimeMillis()
+                )
+                copyProfileToModpackStaging(profileRoot, staging)
+                clearExistingModpackFiles(staging)
+                val stagedArchive = File(staging, "modpacks/" + archive.name)
+                if (!stagedArchive.isFile) throw IllegalStateException("Could not stage the downloaded .mrpack archive")
+
+                val serverInstallResult = if (software == "FABRIC") {
                     ServerSoftwareInstaller.installFabricWithLoaderVersion(
-                        metadata.minecraftVersion, metadata.loaderVersion, serverDir
+                        metadata.minecraftVersion, metadata.loaderVersion, staging
                     ) { message -> runOnUiThread { console.text = message } }
                 } else {
                     ServerSoftwareInstaller.install(
                         this, "FORGE", metadata.minecraftVersion, metadata.loaderVersion,
-                        serverDir, selectedJava
+                        staging, selectedJava
                     ) { message -> runOnUiThread { console.text = message } }
                 }
 
-                val result = ModrinthModpackInstaller.install(this, archive, serverDir) { message ->
+                val result = ModrinthModpackInstaller.install(this, stagedArchive, staging) { message ->
                     runOnUiThread { console.text = message }
                 }
 
+                // Write the chosen server distribution and version into profile settings before switching directories.
+                val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+                profilePrefs.edit()
+                    .putString("software", software)
+                    .putString("forgeId", serverInstallResult.forgeId ?: "")
+                    .putString("version", metadata.minecraftVersion)
+                    .putInt("javaMajor", requiredJava)
+                    .putBoolean("eula", false)
+                    .apply()
+                val properties = File(staging, "server.properties")
+                val previousProperties = File(profileRoot, "server.properties")
+                if (previousProperties.isFile) {
+                    val text = previousProperties.readText()
+                    val levelName = profilePrefs.getString("levelName", "world") ?: "world"
+                    val updated = text.lines()
+                        .filterNot { it.startsWith("level-name=") }
+                        .plus("level-name=" + levelName)
+                        .joinToString("\n", postfix = "\n")
+                    properties.writeText(updated)
+                } else {
+                    properties.writeText("level-name=" + (profilePrefs.getString("levelName", "world") ?: "world") + "\n")
+                }
+                File(staging, "eula.txt").writeText("eula=false\n")
+
+                commitModpackStaging(staging)
+                staging = null
                 runOnUiThread {
-                    version = result.minecraftVersion
-                    this.javaMajor = javaMajor
+                    version = metadata.minecraftVersion
+                    javaMajor = requiredJava
                     eula = false
-                    prefs.edit()
-                        .putString("software", software)
-                        .putString("forgeId", installResult.forgeId ?: "")
-                        .putString("version", version)
-                        .putInt("javaMajor", javaMajor)
-                        .putBoolean("eula", false)
-                        .putString("levelName", prefs.getString("levelName", "world") ?: "world")
-                        .apply()
-                    writeProperties()
+                    heap = prefs.getString("heap", heap) ?: heap
+                    port = prefs.getString("port", port) ?: port
                     status.text = "● MODPACK INSTALLED"
                     refreshProfile()
                     console.text =
@@ -1401,14 +1484,15 @@ class MainActivity : Activity() {
                             "\nServer files installed: " + result.installedFiles +
                             "\nClient-only files skipped: " + result.clientOnlySkipped +
                             "\nOptional files skipped: " + result.optionalSkipped +
-                            "\nEULA acceptance was reset. Review and accept it in Settings before starting." +
-                            if (safetyBackup != null) "\nSafety backup: " + safetyBackup.name else ""
+                            "\nThe previous profile was backed up. EULA acceptance was reset; review Settings before starting." +
+                            (if (safetyBackup != null) "\nSafety backup: " + safetyBackup.name else "")
                 }
             } catch (e: Exception) {
+                staging?.deleteRecursively()
                 runOnUiThread {
                     status.text = "● MODPACK INSTALL FAILED"
                     console.text = "Modpack installation failed: " + e.message +
-                        (if (archive != null) "\nDownloaded archive retained at " + archive.absolutePath else "")
+                        "\nThe previous server profile was left in place. Check Files & backups for the safety backup."
                 }
             }
         }.start()
