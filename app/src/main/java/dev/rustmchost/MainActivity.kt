@@ -344,7 +344,7 @@ class MainActivity : Activity() {
                         source.walkTopDown().forEach { item ->
                             if (item == source) return@forEach
                             val relative = item.relativeTo(source)
-                            if (relative.split(File.separator).any { it.startsWith(".restore-staging-") } ||
+                            if (relative.path.split(File.separator).any { it.startsWith(".restore-staging-") } ||
                                 item.name == "server.log" || item.name.endsWith(".part") ||
                                 java.nio.file.Files.isSymbolicLink(item.toPath())) return@forEach
                             val target = File(destination, relative.path)
