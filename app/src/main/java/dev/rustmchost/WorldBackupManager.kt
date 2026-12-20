@@ -65,16 +65,23 @@ object WorldBackupManager {
     fun restoreBackup(context: Context, profileId: String, archive: File) {
         require(profileId.matches(Regex("[a-z0-9_-]{1,32}"))) { "Invalid server profile" }
         if (!archive.isFile || !archive.name.endsWith(".zip", true)) throw IOException("Select a valid ZIP backup")
-        val target = File(context.filesDir, "servers/$profileId").apply { mkdirs() }
-        val staging = File(target, ".restore-staging-${System.currentTimeMillis()}")
+        val serversRoot = File(context.filesDir, "servers").apply { mkdirs() }
+        val target = File(serversRoot, profileId)
+        val stamp = System.currentTimeMillis()
+        val staging = File(serversRoot, ".$profileId-restore-staging-$stamp")
+        val displaced = File(serversRoot, ".$profileId-before-restore-$stamp")
         staging.mkdirs()
         try {
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
                 var entry = zip.nextEntry
+                var entryCount = 0
+                var expandedBytes = 0L
                 while (entry != null) {
+                    entryCount++
+                    if (entryCount > 100000) throw IOException("Backup contains too many ZIP entries")
                     val name = entry.name.replace('\\', '/')
                     val parts = name.split('/')
-                    if (name.startsWith("/") || parts.any { it == ".." } || name.contains(":")) {
+                    if (name.startsWith("/") || parts.any { it == ".." } || name.contains(":") || name.contains('\u0000')) {
                         throw SecurityException("Unsafe archive path: $name")
                     }
                     if (name != "rustmc-backup.properties") {
@@ -86,23 +93,36 @@ object WorldBackupManager {
                         if (entry.isDirectory || name.endsWith("/")) output.mkdirs()
                         else {
                             output.parentFile?.mkdirs()
-                            FileOutputStream(output).use { zip.copyTo(it) }
+                            FileOutputStream(output).use { destination ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val count = zip.read(buffer)
+                                    if (count < 0) break
+                                    expandedBytes += count
+                                    if (expandedBytes > 4L * 1024 * 1024 * 1024) {
+                                        throw IOException("Restored backup exceeds the 4 GB expanded size limit")
+                                    }
+                                    destination.write(buffer, 0, count)
+                                }
+                            }
                         }
                     }
                     zip.closeEntry()
                     entry = zip.nextEntry
                 }
             }
-            staging.walkTopDown().forEach { item ->
-                if (item == staging) return@forEach
-                val relative = item.relativeTo(staging)
-                val destination = File(target, relative.path)
-                if (item.isDirectory) destination.mkdirs()
-                else {
-                    destination.parentFile?.mkdirs()
-                    Files.copy(item.toPath(), destination.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                }
+            val metadata = File(staging, "rustmc-backup.properties")
+            if (!metadata.isFile || !metadata.readText().contains("format=rustmc-backup-v1")) {
+                throw IOException("This ZIP is not a valid RustMC Host backup")
             }
+            if (target.exists() && !target.renameTo(displaced)) {
+                throw IOException("Could not move the existing profile aside for restoration")
+            }
+            if (!staging.renameTo(target)) {
+                if (displaced.exists()) displaced.renameTo(target)
+                throw IOException("Could not activate the restored profile; previous profile was restored")
+            }
+            displaced.deleteRecursively()
         } finally {
             staging.deleteRecursively()
         }
