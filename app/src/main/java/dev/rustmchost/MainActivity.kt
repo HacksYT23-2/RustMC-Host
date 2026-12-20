@@ -1060,7 +1060,7 @@ class MainActivity : Activity() {
     private fun sendCommandToService(command: String) {
         if (command.isBlank() || command.length > 256 || command.contains('\n') || command.contains('\r')) return
         startService(Intent(this, MinecraftServerService::class.java)
-            .setAction("command").putExtra("command", command))
+            .setAction("command").putExtra("profileId", activeProfileId).putExtra("command", command))
         console.text = "> " + command
     }
 
@@ -1427,7 +1427,8 @@ class MainActivity : Activity() {
     }
 
     private fun stopServer() {
-        startService(Intent(this, MinecraftServerService::class.java).setAction("stop"))
+        startService(Intent(this, MinecraftServerService::class.java)
+            .setAction("stop").putExtra("profileId", activeProfileId))
         status.text = "● STOP REQUESTED"; startWatching()
     }
 
@@ -1435,7 +1436,7 @@ class MainActivity : Activity() {
         val command = commandInput.text.toString().trim()
         if (command.isBlank()) return
         val intent = Intent(this, MinecraftServerService::class.java)
-            .setAction("command").putExtra("command", command)
+            .setAction("command").putExtra("profileId", activeProfileId).putExtra("command", command)
         startService(intent)
         commandInput.text.clear()
     }
