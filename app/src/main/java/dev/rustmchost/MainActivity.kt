@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private var watching = false
     private var baseline = 0
     private var versionPickerDialog: AlertDialog? = null
+    private var exportPendingFile: File? = null
     private val poller = object : Runnable {
         override fun run() {
             if (!watching) return
@@ -223,7 +224,7 @@ class MainActivity : Activity() {
         val profileRow = row()
         addPair(profileRow,
             actionButton("Profiles") { manageProfiles() },
-            actionButton("Server files") { showServerFiles() })
+            actionButton("File manager") { openServerDirectory(serverDir) })
         page.addView(profileRow)
         val softwareRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(softwareRow,
@@ -235,6 +236,16 @@ class MainActivity : Activity() {
             actionButton("Java runtimes") { installRuntime() },
             actionButton("Settings") { settings() })
         page.addView(setupRow)
+        val toolsRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(toolsRow,
+            actionButton("Files & backups") { showBackupManager() },
+            actionButton("Mods & plugins", Color.rgb(65, 37, 47)) { openModrinthBrowser() })
+        page.addView(toolsRow)
+        val adminRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(adminRow,
+            actionButton("Player management") { managePlayers() },
+            actionButton("Health & diagnostics") { showDiagnostics() })
+        page.addView(adminRow)
 
         page.addView(section("Power"))
         val powerRow = row()
@@ -499,6 +510,516 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun isInsideServerDirectory(file: File): Boolean {
+        val root = serverDir.canonicalFile
+        val candidate = file.canonicalFile
+        return candidate.path == root.path || candidate.path.startsWith(root.path + File.separator)
+    }
+
+    private fun openServerDirectory(directory: File) {
+        val current = directory.canonicalFile
+        if (!isInsideServerDirectory(current) || !current.isDirectory) {
+            console.text = "That path is outside the active server directory."
+            return
+        }
+        val entries = current.listFiles()?.filterNot { it.name.startsWith(".restore-staging-") }
+            ?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() }) ?: emptyList()
+        val labels = mutableListOf<String>()
+        if (current != serverDir.canonicalFile) labels.add("⬅  ..")
+        entries.forEach { item ->
+            labels.add((if (item.isDirectory) "📁  " else "📄  ") + item.name +
+                if (item.isDirectory) "/" else "  ·  " + android.text.format.Formatter.formatFileSize(this, item.length()))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Server files · " + current.relativeTo(serverDir.canonicalFile).path.let { if (it == ".") "/" else it })
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (current != serverDir.canonicalFile && which == 0) {
+                    openServerDirectory(current.parentFile ?: serverDir)
+                } else {
+                    val index = if (current == serverDir.canonicalFile) which else which - 1
+                    val selected = entries.getOrNull(index) ?: return@setItems
+                    if (selected.isDirectory) openServerDirectory(selected) else showServerFileActions(selected)
+                }
+            }
+            .setNegativeButton("Refresh") { _, _ -> openServerDirectory(current) }
+            .setNeutralButton("Create") { _, _ -> showCreateFileMenu(current) }
+            .setPositiveButton(if (current == serverDir.canonicalFile) "Done" else "Up") { _, _ ->
+                if (current != serverDir.canonicalFile) openServerDirectory(current.parentFile ?: serverDir)
+            }
+            .show()
+    }
+
+    private fun showCreateFileMenu(directory: File) {
+        AlertDialog.Builder(this).setTitle("Create in " + directory.name)
+            .setItems(arrayOf("New text file", "New folder")) { _, which ->
+                val input = EditText(this).apply {
+                    hint = if (which == 0) "filename.txt" else "folder-name"
+                    setSingleLine(true)
+                }
+                AlertDialog.Builder(this).setTitle(if (which == 0) "New file" else "New folder")
+                    .setView(input).setNegativeButton("Cancel", null)
+                    .setPositiveButton("Create") { _, _ ->
+                        val name = input.text.toString().trim()
+                        if (name.isBlank() || name.contains("/") || name.contains("\\") || name == "." || name == "..") {
+                            console.text = "Enter a safe file or folder name."
+                            return@setPositiveButton
+                        }
+                        val target = File(directory, name)
+                        if (!isInsideServerDirectory(target) || target.exists()) {
+                            console.text = "That path already exists or is not allowed."
+                            return@setPositiveButton
+                        }
+                        val created = if (which == 0) target.createNewFile() else target.mkdir()
+                        console.text = if (created) "Created " + target.name else "Could not create " + target.name
+                        openServerDirectory(directory)
+                    }.show()
+            }.show()
+    }
+
+    private fun showServerFileActions(file: File) {
+        if (!isInsideServerDirectory(file) || !file.isFile) return
+        val editable = file.length() <= 1024 * 1024 &&
+            file.extension.lowercase() in setOf("txt", "properties", "json", "yml", "yaml", "toml", "cfg", "conf", "log", "xml")
+        val actions = if (editable) arrayOf("View / edit", "Export", "Rename", "Delete")
+            else arrayOf("Export", "Rename", "Delete")
+        AlertDialog.Builder(this).setTitle(file.name).setItems(actions) { _, which ->
+            when (actions[which]) {
+                "View / edit" -> editServerTextFile(file)
+                "Export" -> exportServerFile(file)
+                "Rename" -> renameServerFile(file)
+                "Delete" -> deleteServerFile(file)
+            }
+        }.show()
+    }
+
+    private fun editServerTextFile(file: File) {
+        if (!isInsideServerDirectory(file) || file.length() > 1024 * 1024) {
+            console.text = "Only text files up to 1 MB can be edited here."
+            return
+        }
+        val editor = EditText(this).apply {
+            setText(file.readText())
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            minLines = 10
+            maxLines = 24
+            setHorizontallyScrolling(true)
+            setPadding(16, 12, 16, 12)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(23, 28, 39))
+                cornerRadius = 16f
+            }
+        }
+        AlertDialog.Builder(this).setTitle("Edit " + file.name).setView(ScrollView(this).apply { addView(editor) })
+            .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
+                try {
+                    if (!isInsideServerDirectory(file)) throw SecurityException("File path changed")
+                    file.writeText(editor.text.toString())
+                    console.text = "Saved " + file.name
+                } catch (e: Exception) { console.text = "Save failed: " + e.message }
+            }.show()
+    }
+
+    private fun exportServerFile(file: File) {
+        if (!isInsideServerDirectory(file) || !file.isFile) return
+        exportPendingFile = file
+        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, file.name)
+        }, 11)
+    }
+
+    private fun renameServerFile(file: File) {
+        val input = EditText(this).apply { setText(file.name); setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("Rename file").setView(input)
+            .setNegativeButton("Cancel", null).setPositiveButton("Rename") { _, _ ->
+                val name = input.text.toString().trim()
+                val target = File(file.parentFile, name)
+                if (name.isBlank() || name.contains("/") || name.contains("\\") || target.exists() ||
+                    !isInsideServerDirectory(target) || !isInsideServerDirectory(file)) {
+                    console.text = "Invalid name or destination already exists."
+                } else if (!file.renameTo(target)) console.text = "Could not rename file."
+                else console.text = "Renamed to " + target.name
+            }.show()
+    }
+
+    private fun deleteServerFile(file: File) {
+        AlertDialog.Builder(this).setTitle("Delete " + file.name)
+            .setMessage("This permanently deletes this file or directory from the active server profile.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                if (!isInsideServerDirectory(file) || file == serverDir) return@setPositiveButton
+                console.text = if (file.deleteRecursively()) "Deleted " + file.name else "Could not delete " + file.name
+            }.show()
+    }
+
+    private fun showBackupManager() {
+        val enabled = CheckBox(this).apply {
+            text = "Create an automatic backup every 24 hours"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("autoBackup", false)
+        }
+        enabled.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("autoBackup", checked).apply()
+            if (checked) BackupScheduler.schedule(this, activeProfileId)
+            else BackupScheduler.cancel(this, activeProfileId)
+            console.text = if (checked) "Daily backup scheduled for profile " + activeProfileId
+                else "Automatic backups disabled for profile " + activeProfileId
+        }
+        AlertDialog.Builder(this).setTitle("World & server backups")
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(22, 12, 22, 8)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Backups include server files, worlds, server settings, mods and plugins. Log files and cache folders are skipped."
+                    setTextColor(Color.LTGRAY)
+                    textSize = 12f
+                    setPadding(0, 0, 0, 12)
+                })
+                addView(enabled)
+            })
+            .setItems(arrayOf("Create backup now", "Browse / restore backups")) { _, which ->
+                if (which == 0) createProfileBackup() else browseProfileBackups()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun createProfileBackup() {
+        status.text = "● CREATING BACKUP"
+        Thread {
+            try {
+                val backup = WorldBackupManager.createBackup(this, activeProfileId)
+                runOnUiThread {
+                    status.text = "● BACKUP COMPLETE"
+                    console.text = "Created backup: " + backup.absolutePath + "\\nSize: " +
+                        android.text.format.Formatter.formatFileSize(this, backup.length())
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "● BACKUP FAILED"; console.text = "Backup error: " + e.message }
+            }
+        }.start()
+    }
+
+    private fun browseProfileBackups() {
+        val backups = WorldBackupManager.listBackups(this, activeProfileId)
+        if (backups.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("No backups yet")
+                .setMessage("Create a backup first. Automatic backups can run every 24 hours.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = backups.map { it.name + "  ·  " + android.text.format.Formatter.formatFileSize(this, it.length()) }
+        AlertDialog.Builder(this).setTitle("Backups · " + activeProfileId)
+            .setItems(labels.toTypedArray()) { _, which -> showBackupActions(backups[which]) }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun showBackupActions(backup: File) {
+        AlertDialog.Builder(this).setTitle(backup.name)
+            .setItems(arrayOf("Restore this backup", "Export backup ZIP", "Delete backup")) { _, which ->
+                when (which) {
+                    0 -> AlertDialog.Builder(this).setTitle("Restore server backup?")
+                        .setMessage("Current server files will be overwritten where the backup contains matching files. RustMC Host will create a safety backup first.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Restore") { _, _ ->
+                            status.text = "● RESTORING BACKUP"
+                            Thread {
+                                try {
+                                    WorldBackupManager.createBackup(this, activeProfileId)
+                                    WorldBackupManager.restoreBackup(this, activeProfileId, backup)
+                                    runOnUiThread {
+                                        status.text = "● RESTORE COMPLETE"
+                                        console.text = "Restored " + backup.name + ". Restart the server to load restored files."
+                                        refreshProfile()
+                                    }
+                                } catch (e: Exception) {
+                                    runOnUiThread { status.text = "● RESTORE FAILED"; console.text = "Restore error: " + e.message }
+                                }
+                            }.start()
+                        }.show()
+                    1 -> exportServerFile(backup)
+                    2 -> AlertDialog.Builder(this).setTitle("Delete backup?")
+                        .setMessage("This cannot be undone.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                            console.text = if (backup.delete()) "Deleted backup " + backup.name else "Could not delete backup."
+                        }.show()
+                }
+            }.show()
+    }
+
+    private fun openModrinthBrowser() {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+        }
+        val query = EditText(this).apply {
+            hint = "Search Modrinth projects"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val kinds = listOf("Mods", "Plugins", "Modpacks", "Datapacks", "Resource packs")
+        val kindIds = listOf("mod", "plugin", "modpack", "datapack", "resourcepack")
+        val typePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, kinds)
+        }
+        val loaderPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("All loaders", "Fabric", "Forge", "NeoForge", "Quilt"))
+        }
+        val gameVersion = EditText(this).apply {
+            hint = "Minecraft version (blank = all)"
+            setText(version)
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+        }
+        form.addView(TextView(this).apply { text = "PROJECT TYPE"; setTextColor(Color.LTGRAY) })
+        form.addView(typePicker)
+        form.addView(TextView(this).apply { text = "LOADER"; setTextColor(Color.LTGRAY); setPadding(0, dp(8), 0, 0) })
+        form.addView(loaderPicker)
+        form.addView(TextView(this).apply { text = "GAME VERSION"; setTextColor(Color.LTGRAY); setPadding(0, dp(8), 0, 0) })
+        form.addView(gameVersion)
+        form.addView(query, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(8) })
+        val dialog = AlertDialog.Builder(this).setTitle("Modrinth browser")
+            .setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton("Close", null).setPositiveButton("Search", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val selectedType = kindIds[typePicker.selectedItemPosition]
+                val selectedLoader = if (loaderPicker.selectedItemPosition == 0) "" else
+                    loaderPicker.selectedItem.toString().lowercase()
+                val selectedVersion = gameVersion.text.toString().trim()
+                val searchTerm = query.text.toString().trim()
+                if (searchTerm.isBlank()) {
+                    query.error = "Enter a project name"
+                    return@setOnClickListener
+                }
+                val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                button.isEnabled = false
+                button.text = "Searching…"
+                Thread {
+                    try {
+                        val results = ModrinthClient.search(searchTerm, selectedType)
+                        runOnUiThread {
+                            button.isEnabled = true
+                            button.text = "Search"
+                            dialog.dismiss()
+                            showModrinthProjects(results, selectedType, selectedVersion, selectedLoader)
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            button.isEnabled = true
+                            button.text = "Search"
+                            console.text = "Modrinth search failed: " + e.message
+                        }
+                    }
+                }.start()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showModrinthProjects(
+        projects: List<ModrinthClient.Project>,
+        projectType: String,
+        gameVersion: String,
+        loader: String
+    ) {
+        if (projects.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("No Modrinth results")
+                .setMessage("Try a different search or remove the game version / loader filter.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = projects.map {
+            it.title + "\\n" + it.description.take(110) + "\\nDownloads: " + it.downloads
+        }
+        AlertDialog.Builder(this).setTitle("Modrinth · " + projects.size + " results")
+            .setItems(labels.toTypedArray()) { _, which ->
+                loadModrinthVersions(projects[which], projectType, gameVersion, loader)
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun loadModrinthVersions(
+        project: ModrinthClient.Project,
+        projectType: String,
+        gameVersion: String,
+        loader: String
+    ) {
+        val loading = AlertDialog.Builder(this).setTitle("Loading " + project.title)
+            .setMessage("Checking compatible files…").setNegativeButton("Cancel", null).create()
+        loading.show()
+        Thread {
+            try {
+                val versions = ModrinthClient.versions(project, gameVersion, if (projectType == "plugin") "" else loader)
+                runOnUiThread {
+                    loading.dismiss()
+                    if (versions.isEmpty()) {
+                        console.text = "No compatible versions found for " + project.title +
+                            ". Try another Minecraft version or loader."
+                        return@runOnUiThread
+                    }
+                    val labels = versions.take(40).map {
+                        it.versionNumber + " · " + it.name + " · " +
+                            (if (it.gameVersions.isEmpty()) "Any version" else it.gameVersions.joinToString())
+                    }
+                    AlertDialog.Builder(this).setTitle("Choose " + project.title + " version")
+                        .setItems(labels.toTypedArray()) { _, which ->
+                            installModrinthFile(project, projectType, versions.take(40)[which])
+                        }.setNegativeButton("Cancel", null).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    loading.dismiss()
+                    console.text = "Could not load Modrinth versions: " + e.message
+                }
+            }
+        }.start()
+    }
+
+    private fun installModrinthFile(
+        project: ModrinthClient.Project,
+        projectType: String,
+        selected: ModrinthClient.FileVersion
+    ) {
+        if (projectType == "plugin" && prefs.getString("software", "CUSTOM") !in listOf("PAPER", "PURPUR")) {
+            AlertDialog.Builder(this).setTitle("Plugin server required")
+                .setMessage("This profile is not using Paper or Purpur. Install the plugin only after switching to a compatible plugin server.")
+                .setPositiveButton("Continue anyway") { _, _ -> downloadModrinthFile(projectType, selected) }
+                .setNegativeButton("Cancel", null).show()
+            return
+        }
+        downloadModrinthFile(projectType, selected)
+    }
+
+    private fun downloadModrinthFile(projectType: String, selected: ModrinthClient.FileVersion) {
+        val software = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
+        val destination = when (projectType) {
+            "plugin" -> File(serverDir, "plugins")
+            "mod" -> File(serverDir, "mods")
+            "modpack" -> File(serverDir, "modpacks")
+            "datapack" -> File(serverDir, "world/datapacks")
+            else -> File(serverDir, "resourcepacks")
+        }
+        status.text = "● DOWNLOADING CONTENT"
+        Thread {
+            try {
+                val installed = ModrinthClient.download(selected, destination)
+                runOnUiThread {
+                    status.text = "● CONTENT DOWNLOADED"
+                    val note = when (projectType) {
+                        "modpack" -> "The .mrpack file was saved in modpacks. Modpack server-side dependencies are not installed automatically yet."
+                        "resourcepack" -> "Saved in resourcepacks. Configure the resource-pack URL in server.properties to distribute it to players."
+                        "mod" -> if (software in listOf("FABRIC", "FORGE")) "Restart the server to load this mod." else "A compatible mod loader is required before this mod can load."
+                        else -> "Restart the server to load this content."
+                    }
+                    console.text = "Downloaded " + installed.name + "\\n" + note
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Modrinth download failed: " + e.message }
+            }
+        }.start()
+    }
+
+    private fun managePlayers() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 8, 18, 0)
+        }
+        val player = EditText(this).apply {
+            hint = "Player name"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
+        val actions = listOf("List online players", "Kick", "Ban", "Unban", "OP", "De-OP", "Whitelist add", "Whitelist remove", "Whitelist on", "Whitelist off", "Show whitelist")
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, actions)
+        }
+        form.addView(TextView(this).apply { text = "PLAYER ADMINISTRATION"; setTextColor(Color.LTGRAY) })
+        form.addView(player)
+        form.addView(picker)
+        AlertDialog.Builder(this).setTitle("Player management").setView(form)
+            .setNegativeButton("Close", null).setPositiveButton("Run action") { _, _ ->
+                val name = player.text.toString().trim()
+                val action = actions[picker.selectedItemPosition]
+                val command = when (action) {
+                    "List online players" -> "list"
+                    "Whitelist on" -> "whitelist on"
+                    "Whitelist off" -> "whitelist off"
+                    "Show whitelist" -> "whitelist list"
+                    else -> {
+                        if (!name.matches(Regex("[A-Za-z0-9_]{1,16}"))) {
+                            console.text = "Enter a valid Minecraft player name."
+                            return@setPositiveButton
+                        }
+                        when (action) {
+                            "Kick" -> "kick " + name
+                            "Ban" -> "ban " + name
+                            "Unban" -> "pardon " + name
+                            "OP" -> "op " + name
+                            "De-OP" -> "deop " + name
+                            "Whitelist add" -> "whitelist add " + name
+                            else -> "whitelist remove " + name
+                        }
+                    }
+                }
+                sendCommandToService(command)
+            }.show()
+    }
+
+    private fun sendCommandToService(command: String) {
+        if (command.isBlank() || command.length > 256 || command.contains('\n') || command.contains('\r')) return
+        startService(Intent(this, MinecraftServerService::class.java)
+            .setAction("command").putExtra("command", command))
+        console.text = "> " + command
+    }
+
+    private fun showDiagnostics() {
+        val memory = android.app.ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
+        val stat = android.os.StatFs(filesDir.absolutePath)
+        val totalStorage = stat.totalBytes
+        val freeStorage = stat.availableBytes
+        val batteryIntent = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryTemp = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        val battery = if (batteryTemp >= 0) String.format(java.util.Locale.US, "%.1f°C", batteryTemp / 10f) else "Unavailable"
+        val log = File(serverDir, "server.log")
+        val text = if (log.exists()) log.readText().takeLast(30000) else ""
+        val rules = listOf(
+            Pair(Regex("OutOfMemoryError|Java heap space", RegexOption.IGNORE_CASE), "Memory exhaustion: lower view distance / player count or allocate a safe heap. Leave RAM for Android."),
+            Pair(Regex("UnsupportedClassVersionError", RegexOption.IGNORE_CASE), "Java version mismatch: install/select a Java runtime compatible with this server build."),
+            Pair(Regex("Address already in use|Failed to bind to port", RegexOption.IGNORE_CASE), "Port conflict: another process may already be using the configured server port."),
+            Pair(Regex("CANNOT LINK EXECUTABLE|library .* not found", RegexOption.IGNORE_CASE), "Native runtime/linker issue: check the runtime ABI and bundled Android native libraries."),
+            Pair(Regex("Mixin apply failed|MixinApplyError", RegexOption.IGNORE_CASE), "Mixin failure: one or more mods may be incompatible with this Minecraft or loader version."),
+            Pair(Regex("ModLoadingException|Failed to load mods", RegexOption.IGNORE_CASE), "Mod loading failure: inspect the first mod error and verify mod/loader versions."),
+            Pair(Regex("NoClassDefFoundError|ClassNotFoundException", RegexOption.IGNORE_CASE), "Missing class/dependency: a mod, plugin or server library may be missing or incompatible."),
+            Pair(Regex("Permission denied|EACCES", RegexOption.IGNORE_CASE), "Filesystem permission issue: check that the runtime and server files are accessible."),
+            Pair(Regex("Could not reserve enough space", RegexOption.IGNORE_CASE), "JVM could not reserve the requested memory. Reduce Xms/Xmx.")
+        )
+        val findings = rules.filter { it.first.containsMatchIn(text) }.map { "• " + it.second }
+        val crashSummary = if (findings.isEmpty()) {
+            if (text.isBlank()) "No server log found. Start the server to collect diagnostic output."
+            else "No known crash signature found. Review the end of the server log below.\n\n" + text.takeLast(2500)
+        } else findings.joinToString("\n")
+        val message = "DEVICE HEALTH\n" +
+            "Available RAM: " + android.text.format.Formatter.formatFileSize(this, memory.availMem) + "\n" +
+            "Total RAM: " + android.text.format.Formatter.formatFileSize(this, memory.totalMem) + "\n" +
+            "Storage free: " + android.text.format.Formatter.formatFileSize(this, freeStorage) + "\n" +
+            "Storage total: " + android.text.format.Formatter.formatFileSize(this, totalStorage) + "\n" +
+            "Battery temperature: " + battery + "\n" +
+            "Runtime ABI: " + RuntimeInstaller.runtimeArch(this) + "\n\n" +
+            "CRASH ANALYZER\n" + crashSummary
+        AlertDialog.Builder(this).setTitle("Health & diagnostics").setMessage(message)
+            .setPositiveButton("Refresh log") { _, _ -> refreshLog() }
+            .setNeutralButton("Close", null).show()
+    }
+
     private fun importJar() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
@@ -508,6 +1029,17 @@ class MainActivity : Activity() {
     @Deprecated("Document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 11 && resultCode == RESULT_OK && data?.data != null) {
+            try {
+                val source = exportPendingFile ?: throw IllegalStateException("No file is waiting to export")
+                contentResolver.openOutputStream(data.data!!)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Could not open destination")
+                console.text = "Exported " + source.name
+            } catch (e: Exception) { console.text = "Export failed: " + e.message }
+            finally { exportPendingFile = null }
+            return
+        }
         if (requestCode != 10 || resultCode != RESULT_OK || data?.data == null) return
         try {
             contentResolver.openInputStream(data.data!!)?.use { input ->
