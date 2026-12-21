@@ -93,6 +93,8 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 
 - Create blank, Vanilla Survival, Paper SMP, Purpur SMP, Fabric Modded or Forge Modded profile templates.
 - Templates prefill software type, Minecraft version, Java recommendation and baseline gameplay/memory settings. Server software still needs to be downloaded and the EULA explicitly accepted.
+- Export an active profile as a portable JSON template and import a shared JSON template as a new profile. Templates contain configuration only; they do not include worlds, server JARs, Java runtimes, port assignments, cloud destinations or EULA acceptance.
+- Imported JVM flags are restricted to safe -XX option tokens; the importer validates software, Minecraft version, Java major, heap sizes, player limits and render distances. Each imported profile receives an unused local port.
 - Console commands are saved per profile (last 50), can be recalled with keyboard up/down keys, and can be selected from command history.
 - Quick commands include listing players and flushing world saves.
 
