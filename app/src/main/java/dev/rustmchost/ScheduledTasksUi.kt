@@ -10,7 +10,7 @@ import android.widget.Spinner
 import android.widget.TextView
 
 internal fun MainActivity.openScheduledTasks() {
-    lateinit var showAdd: () -> Unit\n    fun showList() {
+    fun showList() {
         val tasks = ScheduledServerTasks.list(this, activeProfileId)
         val labels = tasks.map { task ->
             (if (task.enabled) "● " else "○ ") + task.title +
