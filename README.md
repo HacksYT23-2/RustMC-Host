@@ -35,7 +35,10 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Create ZIP backups of server files, worlds, configuration, mods and plugins. Log files, cache folders and symlinks are excluded.
 - Restore a ZIP backup through a separate staging directory with ZIP path-traversal checks and expanded-size limits, then atomically replace the profile. A safety backup is created before restore.
 - Import and export RustMC Host backup ZIPs between devices. Imported archives are checked for backup metadata and unsafe paths.
-- Schedule a daily automatic backup per profile with Android WorkManager. Scheduled backups wait until the server process is stopped; manual backup and restore also require a stopped server for safer world consistency.
+- Import a backup as a separate, isolated server profile. The migration screen lets you choose the profile name, Minecraft version, server software and Java selection; it resets EULA acceptance and disables scheduled backups until reviewed.
+- Optionally sync a daily backup to a folder selected through Android's Storage Access Framework. This works with document providers that support create, write and rename operations. Uploads are staged under a temporary name and renamed only after the transfer completes.
+- Schedule a daily local backup per profile with Android WorkManager. Scheduled backups wait until the server process is stopped; manual backup and restore also require a stopped server for safer world consistency.
+- Local backup archives exclude console/task logs, transient scheduled-command queues, caches, partial downloads and symlinks.
 - Import, export, duplicate, switch and delete individual world folders. The manager detects worlds using `level.dat` and updates `level-name` in `server.properties` when a world is selected.
 
 ## Modrinth browser
@@ -43,8 +46,10 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Search Modrinth mods, plugins, modpacks, datapacks and resource packs.
 - Filter version results by Minecraft version and loader where the project exposes that metadata.
 - Download selected compatible files into the active server profile's mods, plugins, modpacks, datapacks or resourcepacks directory.
-- Downloads require HTTPS, reject duplicate names, and have a 250 MB size limit.
+- Downloads require HTTPS, reject duplicate names, enforce a 250 MB size limit, verify the advertised file size and verify Modrinth SHA-1 hashes when supplied.
 - Install server-side `.mrpack` modpacks for Fabric and Forge. The installer reads pack dependencies, installs the declared server loader, downloads required server files, skips client-only and optional entries, verifies file SHA-1 hashes, and applies `overrides/` and `server-overrides/` safely. NeoForge and Quilt packs are detected but not installed automatically yet.
+- Tracked Modrinth mods and plugins can be checked for newer compatible releases. Updates are downloaded to staging, verified, then installed only after the server is stopped; the prior file is preserved in app-private rollback history.
+- The Mod rollback screen can restore a saved prior mod/plugin file and preserves the currently installed file before swapping it back.
 - Resource packs are saved locally; the server's resource-pack URL still needs to be configured separately.
 
 ## Player tools and diagnostics
@@ -52,8 +57,23 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Send common kick, ban, pardon, OP, de-OP and whitelist commands from a player-management form.
 - Review device available RAM, total RAM, free storage, battery temperature and runtime ABI.
 - Live performance monitor shows device RAM/load trends, device load average, app PSS, active profile/world storage and battery temperature. The service publishes each running server PID; where Android permits `/proc` reads, the panel also samples that Java child process RSS and CPU share. Restricted `/proc` values are reported as unavailable.
-- Network diagnostics display local network addresses and whether the configured port can be bound locally. A free local port does not prove router or internet reachability; UPnP forwarding and external reachability testing are not implemented yet.
-- Scan the latest server log for common Java memory, port, native linker, Mixin, mod-loading, missing-class and permission errors.
+- Network diagnostics display the active transport, local addresses, the outbound public IP, NAT hints and whether the configured port can be bound locally when the server is stopped. This is not an external Minecraft connectivity test; UPnP forwarding is not configured automatically.
+- Crash Analyzer ranks common memory, port, Java mismatch, native linker, Mixin, mod-loading, missing dependency, archive corruption, EULA and filesystem failure signatures, with evidence and suggested next steps. Findings are heuristic, not a guaranteed root-cause diagnosis.
+
+## Scheduled server tasks
+
+- Create per-profile recurring console commands with a 1, 2, 4, 6, 12 or 24 hour interval. Examples include `save-all flush` and scheduled `say` announcements.
+- Android WorkManager runs the scheduler in the background and may defer execution for battery and system policy reasons. It is not an exact-time scheduler.
+- A task is queued only when its server is already running. RustMC Host never starts a stopped server just to execute a scheduled command.
+- Queued commands are delivered by the server service on its next monitor cycle. Task history is written to a per-profile log.
+- Commands run with the Minecraft server console's permissions. Only schedule commands you trust.
+
+## Profile migration and cloud backups
+
+- Use Backups → Browse backups → Import as new profile to migrate a server backup without replacing an existing profile.
+- For cloud/document sync, select a destination folder through Android's document picker. The selected document provider must grant read/write access and support temporary document creation and rename.
+- Cloud sync runs on a best-effort daily WorkManager schedule with a connected-network constraint. Android may defer work. A server that is actively running is not snapshotted.
+- A successful upload depends on the selected document provider. Keep a second backup for important worlds.
 
 ## Java runtimes
 
@@ -84,11 +104,13 @@ Downloads are performed at runtime and are not bundled into the APK. Software av
 
 ## Verification and limitations
 
-- GitHub Actions validates Android compilation and APK packaging only. It does not prove runtime downloads, server startup, server boot, or player connectivity.
+- GitHub Actions validates Android compilation and APK packaging only. It does not prove runtime downloads, server startup, server boot, cloud-provider compatibility, backup restoration on-device, or player connectivity.
 - Runtime install, process launch, EULA acceptance, server boot, graceful stop, command input, and networking still require testing in Waydroid or on a physical Android device.
-- The software installer does not currently pin all upstream download checksums.
+- The server-software installer does not currently pin all upstream download checksums. Modrinth downloads verify expected size and SHA-1 when the provider supplies them.
 - Player and TPS metrics are parsed from console output. TPS is only available from server software that provides the `tps` command (currently requested for Paper and Purpur).
-- Android background limits, battery controls, RAM pressure, thermal throttling, inbound networking, and port forwarding can affect uptime.
+- Android background limits, battery controls, RAM pressure, thermal throttling, inbound networking, and port forwarding can affect uptime. Network diagnostics cannot distinguish ordinary router NAT from carrier-grade NAT in every topology and cannot prove external reachability.
+- Cloud backup support depends on the Android document provider's implementation of create, write and rename operations. WorkManager scheduling is approximate, not a real-time clock.
+- Remote SSH/agent management, a hosted web dashboard, friend/team permission sharing, public template marketplace, world map rendering and automatic UPnP mapping are not implemented in this build.
 - This is a Java server runner with a Rust profile-validation component, not a Rust Minecraft server engine.
 
 ## Build
