@@ -284,7 +284,7 @@ class MinecraftServerService : Service() {
             val base = File(filesDir, "servers/$profileId").apply { mkdirs() }
             val safeMessage = message.replace('\n', ' ').take(500)
             File(base, ".rustmc-events.log").appendText(
-                "${System.currentTimeMillis()} | $title | $safeMessage\\n"
+                "${System.currentTimeMillis()} | $title | $safeMessage\n"
             )
             val manager = getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26) {
