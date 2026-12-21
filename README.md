@@ -61,7 +61,8 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Crash Analyzer ranks common memory, port, Java mismatch, native linker, Mixin, mod-loading, missing dependency, archive corruption, EULA and filesystem failure signatures, with evidence and suggested next steps. Findings are heuristic, not a guaranteed root-cause diagnosis.
 - Player Activity scans the recent server log for join/leave events and shows each player's most recent event and counts within the scanned log window. Online counts are only estimated while the server is running; this is not UUID-based identity or exact playtime tracking.
 - Performance Advisor evaluates available device RAM, configured Xms/Xmx, view/simulation distance, CPU core count and battery temperature, then suggests configuration changes. It never changes settings automatically.
-- Server process launches, unexpected exits and start failures are written to a per-profile event log and shown as Android notifications when notification permission is available.
+- Server process launches, unexpected exits, start failures, and successful manual/automated local and cloud backups are written to a per-profile event log and shown as Android notifications when notification permission is available.
+- Cloud backup uploads compare the local archive's SHA-256 digest with a reopened copy from the selected document provider before reporting success.
 
 ## Scheduled server tasks
 
