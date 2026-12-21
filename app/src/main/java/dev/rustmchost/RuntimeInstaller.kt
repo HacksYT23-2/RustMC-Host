@@ -453,68 +453,6 @@ object RuntimeInstaller {
         return result
     }
 
-
-        val runtimeHome = java.parentFile?.parentFile
-            ?: throw IllegalStateException("Cannot determine Java runtime home")
-        val builder = ProcessBuilder(java.absolutePath, "-version").redirectErrorStream(true)
-        configureProcessEnvironment(context, java, builder)
-
-        val output = AtomicReference("")
-        val process = try {
-            builder.start()
-        } catch (e: Exception) {
-            throw IllegalStateException(
-                "Java $major is present, but Android could not launch it: ${e.message}"
-            )
-        }
-        val reader = Thread {
-            try {
-                output.set(process.inputStream.bufferedReader().use { it.readText().takeLast(4000) })
-            } catch (_: Exception) { }
-        }.apply { isDaemon = true; name = "RustMC-Java-${major}-version-check"; start() }
-        val exitCode = try {
-            if (!process.waitFor(45, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                throw IllegalStateException("Java $major -version check timed out after 45 seconds")
-            }
-            reader.join(2000)
-            process.exitValue()
-        } catch (e: Exception) {
-            try { process.destroyForcibly() } catch (_: Exception) { }
-            throw e
-        }
-        val versionOutput = output.get()
-        if (exitCode != 0) {
-            throw IllegalStateException(
-                "Java $major failed its startup check (exit $exitCode). " +
-                    versionOutput.ifBlank { "Check the runtime ABI and Android linker libraries." }
-            )
-        }
-
-        val releaseFile = File(runtimeHome, "release")
-        val releaseVersion = if (releaseFile.isFile) {
-            Regex("""(?m)^JAVA_VERSION=["']?([0-9][A-Za-z0-9._+-]*)["']?""")
-                .find(releaseFile.readText())?.groupValues?.getOrNull(1)
-        } else null
-        val outputVersion = Regex("""(?i)(?:openjdk|java) version ["']?([0-9][A-Za-z0-9._+-]*)""")
-            .find(versionOutput)?.groupValues?.getOrNull(1)
-        val actualVersion = releaseVersion ?: outputVersion
-            ?: throw IllegalStateException(
-                "Java $major started, but its version could not be identified. Output: " +
-                    versionOutput.ifBlank { "(empty)" }
-            )
-        val actualMajor = when {
-            actualVersion.startsWith("1.") -> actualVersion.removePrefix("1.").substringBefore('.').substringBefore('_').toIntOrNull()
-            else -> actualVersion.substringBefore('.').substringBefore('+').toIntOrNull()
-        }
-        if (actualMajor != major) {
-            throw IllegalStateException(
-                "The selected folder is named Java $major, but its runtime identifies as Java " +
-                    (actualMajor?.toString() ?: "unknown") + " ($actualVersion). Reinstall the matching runtime."
-            )
-        }
-    }
-
     fun install(context: Context, major: Int, progress: (String) -> Unit) {
         val info = deviceInfo(context)
         val arch = info.architecture
