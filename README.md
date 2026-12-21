@@ -27,10 +27,11 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 
 ## File manager and backups
 
-- Open a dedicated, full-height file browser for the active server profile, with folder navigation, parent navigation, search, item counts and refresh.
-- Import individual files from the phone into the current server folder without silently overwriting existing files.
-- View and edit supported text configuration files up to 1 MB.
-- Create files and folders, view/edit supported text files up to 1 MB, rename and delete items, and export files through Android's document picker. Long-press entries to open their actions.
+- Open a full-screen file manager for the active server profile, with folder navigation, search and in-app back.
+- Long-press to select several items, then copy, move or delete them. Name clashes are renamed, never overwritten.
+- Create files and folders, rename, import several files at once, export a file, and unzip an archive into a new folder.
+- View and edit supported UTF-8 text files up to 1 MB.
+- Changes other than editing and exporting require the profile's server to be stopped.
 - Create ZIP backups of server files, worlds, configuration, mods and plugins. Log files, cache folders and symlinks are excluded.
 - Restore a ZIP backup through a separate staging directory with ZIP path-traversal checks and expanded-size limits, then atomically replace the profile. A safety backup is created before restore.
 - Import and export RustMC Host backup ZIPs between devices. Imported archives are checked for backup metadata and unsafe paths.
