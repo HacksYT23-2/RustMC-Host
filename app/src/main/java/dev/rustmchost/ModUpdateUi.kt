@@ -56,21 +56,23 @@ internal fun MainActivity.openModUpdateManager() {
             AlertDialog.Builder(this).setTitle("Mod updates · ${checks.size} tracked")
                 .setItems(labels.toTypedArray()) { _, which ->
                     val check = checks[which]
+                    val latest = check.latest
                     when {
                         check.error != null -> showModUpdateMessage(check.installed.title, check.error)
-                        check.latest == null -> showModUpdateMessage(
+                        latest == null -> showModUpdateMessage(
                             check.installed.title,
                             "No compatible release was found for Minecraft ${check.installed.gameVersion} and loader ${check.installed.loader.ifBlank { "any" }}."
                         )
-                        check.hasUpdate -> AlertDialog.Builder(this)
-                            .setTitle("Update ${check.installed.title}?")
-                            .setMessage(
-                                "Installed: ${check.installed.installedVersion}\nAvailable: ${check.latest.versionNumber}\n\n" +
-                                    "RustMC Host will download to a staging folder, preserve the previous file in app-private update backups, then replace the installed file. The server must be stopped."
-                            )
-                            .setNegativeButton("Later", null)
-                            .setPositiveButton("Install update") { _, _ -> installTrackedModUpdate(check.installed, check.latest!!) }
-                            .show()
+                        latest.versionNumber != check.installed.installedVersion ->
+                            AlertDialog.Builder(this)
+                                .setTitle("Update ${check.installed.title}?")
+                                .setMessage(
+                                    "Installed: ${check.installed.installedVersion}\nAvailable: ${latest.versionNumber}\n\n" +
+                                        "RustMC Host will download to a staging folder, preserve the previous file in app-private update backups, then replace the installed file. The server must be stopped."
+                                )
+                                .setNegativeButton("Later", null)
+                                .setPositiveButton("Install update") { _, _ -> installTrackedModUpdate(check.installed, latest) }
+                                .show()
                         else -> showModUpdateMessage(check.installed.title, "This project is already on its latest compatible version.")
                     }
                 }
@@ -124,6 +126,17 @@ internal fun MainActivity.installTrackedModUpdate(
                 if (!oldFile.renameTo(backupFile!!)) {
                     throw IllegalStateException("Could not preserve the previous file before updating")
                 }
+                File(backupDirectory, backupFile.name + ".json").writeText(
+                    org.json.JSONObject().apply {
+                        put("projectId", installed.projectId)
+                        put("title", installed.title)
+                        put("projectType", installed.projectType)
+                        put("gameVersion", installed.gameVersion)
+                        put("loader", installed.loader)
+                        put("installedVersion", installed.installedVersion)
+                        put("fileName", installed.fileName)
+                    }.toString()
+                )
             }
             if (!replacement.renameTo(target)) {
                 backupFile?.takeIf { it.exists() }?.renameTo(oldFile)
