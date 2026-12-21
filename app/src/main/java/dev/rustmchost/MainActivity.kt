@@ -267,6 +267,16 @@ class MainActivity : Activity() {
             actionButton("Live performance") { showPerformanceMonitor() },
             actionButton("World manager") { showWorldManager() })
         page.addView(monitorRow)
+        val automationRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(automationRow,
+            actionButton("Scheduled tasks") { openScheduledTasks() },
+            actionButton("Mod update manager", Color.rgb(65, 37, 47)) { openModUpdateManager() })
+        page.addView(automationRow)
+        val networkRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(networkRow,
+            actionButton("Network / NAT test") { showNetworkDiagnostics() },
+            actionButton("Profile migration") { showBackupManager() })
+        page.addView(networkRow)
 
         page.addView(section("Power"))
         val powerRow = row()
@@ -2328,22 +2338,7 @@ class MainActivity : Activity() {
         val battery = if (batteryTemp >= 0) String.format(java.util.Locale.US, "%.1f°C", batteryTemp / 10f) else "Unavailable"
         val log = File(serverDir, "server.log")
         val text = if (log.exists()) log.readText().takeLast(30000) else ""
-        val rules = listOf(
-            Pair(Regex("OutOfMemoryError|Java heap space", RegexOption.IGNORE_CASE), "Memory exhaustion: lower view distance / player count or allocate a safe heap. Leave RAM for Android."),
-            Pair(Regex("UnsupportedClassVersionError", RegexOption.IGNORE_CASE), "Java version mismatch: install/select a Java runtime compatible with this server build."),
-            Pair(Regex("Address already in use|Failed to bind to port", RegexOption.IGNORE_CASE), "Port conflict: another process may already be using the configured server port."),
-            Pair(Regex("CANNOT LINK EXECUTABLE|library .* not found", RegexOption.IGNORE_CASE), "Native runtime/linker issue: check the runtime ABI and bundled Android native libraries."),
-            Pair(Regex("Mixin apply failed|MixinApplyError", RegexOption.IGNORE_CASE), "Mixin failure: one or more mods may be incompatible with this Minecraft or loader version."),
-            Pair(Regex("ModLoadingException|Failed to load mods", RegexOption.IGNORE_CASE), "Mod loading failure: inspect the first mod error and verify mod/loader versions."),
-            Pair(Regex("NoClassDefFoundError|ClassNotFoundException", RegexOption.IGNORE_CASE), "Missing class/dependency: a mod, plugin or server library may be missing or incompatible."),
-            Pair(Regex("Permission denied|EACCES", RegexOption.IGNORE_CASE), "Filesystem permission issue: check that the runtime and server files are accessible."),
-            Pair(Regex("Could not reserve enough space", RegexOption.IGNORE_CASE), "JVM could not reserve the requested memory. Reduce Xms/Xmx.")
-        )
-        val findings = rules.filter { it.first.containsMatchIn(text) }.map { "• " + it.second }
-        val crashSummary = if (findings.isEmpty()) {
-            if (text.isBlank()) "No server log found. Start the server to collect diagnostic output."
-            else "No known crash signature found. Review the end of the server log below.\n\n" + text.takeLast(2500)
-        } else findings.joinToString("\n")
+        val crashSummary = CrashAnalyzer.report(text)
         val addresses = try {
             val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
             if (interfaces == null) emptyList() else java.util.Collections.list(interfaces)
@@ -2351,7 +2346,10 @@ class MainActivity : Activity() {
                 .distinct()
         } catch (_: Exception) { emptyList() }
         val portNumber = port.toIntOrNull() ?: 25565
-        val portState = try {
+        val serverIsRunning = profileRuntimeState(this, activeProfileId) in listOf("RUNNING", "RESTARTING")
+        val portState = if (serverIsRunning) {
+            "Server process marker is active; local bind probe skipped"
+        } else try {
             java.net.ServerSocket().use { socket ->
                 socket.reuseAddress = true
                 socket.bind(java.net.InetSocketAddress(portNumber))
