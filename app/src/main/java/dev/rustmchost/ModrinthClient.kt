@@ -153,7 +153,7 @@ object ModrinthClient {
             if (version.size > 0L && total != version.size) {
                 throw IllegalStateException("Downloaded file size mismatch: expected ${version.size} bytes, received $total")
             }
-            val actualSha1 = digest.digest().joinToString("") { "%02x".format(it) }
+            val actualSha1 = digest.digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, "0") }
             if (version.sha1 != null && !actualSha1.equals(version.sha1, true)) {
                 throw IllegalStateException("Modrinth SHA-1 verification failed; the downloaded file was discarded")
             }
