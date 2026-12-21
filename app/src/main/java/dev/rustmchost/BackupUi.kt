@@ -153,6 +153,12 @@ internal fun MainActivity.createProfileBackup() {
     Thread {
         try {
             val backup = WorldBackupManager.createBackup(this, activeProfileId)
+            RustMcEventNotifications.post(
+                this,
+                activeProfileId,
+                "Backup completed",
+                "Created ${backup.name} (${android.text.format.Formatter.formatFileSize(this, backup.length())})."
+            )
             runOnUiThread {
                 status.text = "● BACKUP COMPLETE"
                 console.text = "Created backup: " + backup.absolutePath + "\nSize: " +
