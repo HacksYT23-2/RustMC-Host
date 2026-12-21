@@ -31,13 +31,18 @@ object JavaRuntimeSupport {
     fun selectableMajors(context: Context, selectedMajor: Int? = null): List<Int> {
         val architecture = RuntimeInstaller.runtimeArch(context)
         val downloadable = downloadableMajorsOn(architecture).toSet()
-        // Keep every known major visible so a user can select a manually supplied
-        // runtime even when HostCraft does not publish an archive for this ABI.
+        // Include all known majors and a profile's custom major for manual runtime import.
         return (supportedMajors + (selectedMajor?.let { listOf(it) } ?: emptyList()))
             .distinct()
-            .filter { it in downloadable || it in manualOnlyMajors || it == selectedMajor }
             .sorted()
     }
+
+    fun downloadStatus(major: Int, architecture: String): String =
+        if (isDownloadableOn(major, architecture)) {
+            "Download available for $architecture"
+        } else {
+            unavailablePackageMessage(major, architecture)
+        }
 
     fun recommendedMajor(minecraftVersion: String): Int? {
         val value = minecraftVersion.trim()
