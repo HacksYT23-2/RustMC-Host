@@ -13,6 +13,7 @@ This roadmap separates features that already exist in the app, features being ad
 - **Cloud/document backup sync:** optional daily copy to an Android document-provider folder. Uploads use a temporary remote document and rename after transfer. Providers must support create, write and rename.
 - **Profile migration:** import a RustMC Host backup as a new isolated profile without replacing a registered profile; EULA acceptance is reset.
 - **Player activity:** parse recent join/leave lines from the current server log. Counts are limited to the scanned log window and are not UUID-based or exact playtime.
+- **Portable profile templates:** export safe configuration-only JSON templates and import them as new profiles with validated settings and an unused port.
 - **Performance Advisor:** offer RAM, heap, render-distance, CPU-core and battery-temperature suggestions without changing settings automatically.
 - **Server event history and notifications:** record process launches, start failures and unexpected exits. Android notifications depend on notification permission.
 
@@ -31,7 +32,7 @@ This roadmap separates features that already exist in the app, features being ad
 - **Web dashboard:** requires a host-side web service, secure account/session management and a documented API. It is not just an embedded WebView.
 - **Friend/team access controls:** needs user identity, invitation/revocation, scoped roles and audit logs. Do not expose an unauthenticated server-control endpoint.
 - **Multi-device control sync:** cloud ZIP backup is available, but live synchronized profiles, commands and state require a secure account/backend.
-- **Public template marketplace:** built-in templates exist; public publishing, moderation, versioning and signatures still need a catalog service.
+- **Public template marketplace:** built-in templates and portable JSON template sharing exist; public publishing, moderation, versioning, signatures and a catalog service are still future work.
 - **World map viewer:** requires a supported map renderer or map-generation integration and storage/browser handling for large map tiles.
 - **UPnP / external reachability tests:** local diagnostics are present. Router-specific UPnP/NAT-PMP mapping, firewall checks and an independent external connection probe remain future work.
 - **Full player analytics:** log-derived player names are available. UUID identity, durable session history and accurate playtime across rotations require structured event persistence.
