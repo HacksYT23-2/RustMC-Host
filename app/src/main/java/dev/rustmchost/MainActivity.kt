@@ -287,9 +287,14 @@ class MainActivity : Activity() {
             actionButton("Backups & cloud sync") { showBackupManager() },
             actionButton("Profile migration") { browseProfileBackups() })
         page.addView(migrationRow)
+        val templatesRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(templatesRow,
+            actionButton("Profile templates") { showProfileTemplateManager() },
+            actionButton("Server event history") { showServerEventHistory() })
+        page.addView(templatesRow)
         val eventHistoryRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(eventHistoryRow,
-            actionButton("Server event history") { showServerEventHistory() },
+            actionButton("Backup migration") { showBackupManager() },
             actionButton("Crash analyzer") { showDiagnostics() })
         page.addView(eventHistoryRow)
 
