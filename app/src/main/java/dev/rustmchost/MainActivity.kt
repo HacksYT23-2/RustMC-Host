@@ -262,6 +262,11 @@ class MainActivity : Activity() {
             actionButton("Player management") { managePlayers() },
             actionButton("Health & diagnostics") { showDiagnostics() })
         page.addView(adminRow)
+        val playerActivityRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(playerActivityRow,
+            actionButton("Player activity") { showPlayerActivityDashboard() },
+            actionButton("Performance advisor") { showPerformanceAdvisor() })
+        page.addView(playerActivityRow)
         val monitorRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(monitorRow,
             actionButton("Live performance") { showPerformanceMonitor() },
@@ -282,6 +287,11 @@ class MainActivity : Activity() {
             actionButton("Backups & cloud sync") { showBackupManager() },
             actionButton("Profile migration") { browseProfileBackups() })
         page.addView(migrationRow)
+        val eventHistoryRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(eventHistoryRow,
+            actionButton("Server event history") { showServerEventHistory() },
+            actionButton("Crash analyzer") { showDiagnostics() })
+        page.addView(eventHistoryRow)
 
         page.addView(section("Power"))
         val powerRow = row()
