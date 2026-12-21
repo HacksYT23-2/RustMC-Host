@@ -34,7 +34,6 @@ object JavaRuntimeSupport {
         // Include all known majors and a profile's custom major for manual runtime import.
         return (supportedMajors + (selectedMajor?.let { listOf(it) } ?: emptyList()))
             .distinct()
-            .filter { it in downloadable || it in manualOnlyMajors || it == selectedMajor || it in supportedMajors }
             .sorted()
     }
 
