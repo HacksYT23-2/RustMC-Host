@@ -2396,12 +2396,19 @@ class MainActivity : Activity() {
     @Deprecated("Document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 15 && resultCode != RESULT_OK) {
+            prefs.edit().putBoolean("autoCloudBackup", false).apply()
+            console.text = "Cloud backup folder selection was canceled. Daily cloud sync remains disabled."
+            return
+        }
         if (requestCode == 15 && resultCode == RESULT_OK && data?.data != null) {
             try {
                 val uri = data.data!!
                 val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                if (flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0) {
-                    throw IllegalStateException("The selected document provider did not grant write access.")
+                val hasRead = flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
+                val hasWrite = flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
+                if (!hasRead || !hasWrite) {
+                    throw IllegalStateException("The selected document provider did not grant both read and write access.")
                 }
                 contentResolver.takePersistableUriPermission(uri, flags)
                 prefs.edit().putString("cloudBackupTreeUri", uri.toString()).apply()
