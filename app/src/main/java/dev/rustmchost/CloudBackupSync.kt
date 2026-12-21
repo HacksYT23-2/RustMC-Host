@@ -38,6 +38,32 @@ object CloudBackupScheduler {
 }
 
 class CloudBackupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+
+    private fun sha256(inputStream: java.io.InputStream): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        inputStream.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+
     override fun doWork(): Result {
         val profileId = inputData.getString("profileId") ?: return Result.failure()
         if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) return Result.failure()
@@ -79,15 +105,40 @@ class CloudBackupWorker(context: Context, params: WorkerParameters) : Worker(con
                 resolver, parent, "application/octet-stream", temporaryName
             ) ?: throw IllegalStateException("Cloud document provider refused to create a temporary upload")
             try {
+                var uploadedBytes = 0L
                 resolver.openOutputStream(temporaryDocument, "w")?.use { output ->
-                    archive.inputStream().use { input -> input.copyTo(output) }
+                    archive.inputStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            uploadedBytes += count
+                        }
+                    }
                 } ?: throw IllegalStateException("Could not open the cloud backup destination")
+                if (uploadedBytes != archive.length()) {
+                    throw IllegalStateException("Cloud backup upload size mismatch: expected ${archive.length()} bytes, wrote $uploadedBytes")
+                }
                 val finalized = DocumentsContract.renameDocument(resolver, temporaryDocument, archive.name)
                     ?: throw IllegalStateException("The selected cloud provider could not safely finalize the uploaded backup")
+                val localDigest = sha256(archive)
+                val remoteDigest = sha256(resolver.openInputStream(finalized)
+                    ?: throw IllegalStateException("Cloud provider could not reopen the uploaded backup for verification"))
+                if (localDigest != remoteDigest) {
+                    try { DocumentsContract.deleteDocument(resolver, finalized) } catch (_: Exception) { }
+                    throw IllegalStateException("Cloud backup SHA-256 verification failed")
+                }
+                RustMcEventNotifications.post(
+                    applicationContext,
+                    profileId,
+                    "Cloud backup completed",
+                    "Uploaded and verified ${archive.name} (${android.text.format.Formatter.formatFileSize(applicationContext, uploadedBytes)})."
+                )
                 Result.success(
                     Data.Builder()
                         .putString("backupName", archive.name)
-                        .putLong("backupBytes", archive.length())
+                        .putLong("backupBytes", uploadedBytes)
                         .putString("cloudUri", finalized.toString())
                         .build()
                 )
