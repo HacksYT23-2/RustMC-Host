@@ -23,7 +23,7 @@ object RuntimeInstaller {
     private const val MAX_RELEASE_CACHE_AGE_MS = 12L * 60L * 60L * 1000L
 
     val downloadableMajors = listOf(8, 17, 21, 25)
-    val supportedMajors = listOf(8, 17, 21, 22, 25)
+    val supportedMajors = JavaRuntimeSupport.supportedMajors
 
     data class DeviceRuntimeInfo(
         val architecture: String,
@@ -90,6 +90,57 @@ object RuntimeInstaller {
         // Preserve runtimes installed by older ARM64 versions of RustMC Host.
         val legacyArm64 = File(context.filesDir, "runtime/java-$major-openjdk/bin/java")
         return if (arch == "aarch64" && !current.isFile && legacyArm64.isFile) legacyArm64 else current
+    }
+
+    fun isDownloadableOn(context: Context, major: Int): Boolean =
+        JavaRuntimeSupport.isDownloadableOn(major, runtimeArch(context))
+
+    fun selectableMajors(context: Context, selectedMajor: Int? = null): List<Int> =
+        JavaRuntimeSupport.selectableMajors(context, selectedMajor)
+
+    /** Adds both modern and Java 8 architecture-specific native-library folders. */
+    fun javaLibraryDirectories(context: Context, java: File): List<String> {
+        val home = java.parentFile?.parentFile
+            ?: throw IllegalStateException("Cannot determine Java runtime home from " + java.absolutePath)
+        val arch = runtimeArch(context)
+        val candidateDirectories = listOf(
+            File(home, "lib"),
+            File(home, "lib/server"),
+            File(home, "lib/$arch"),
+            File(home, "lib/$arch/server"),
+            File(home, "lib/$arch/jli"),
+            File(home, "lib/jli"),
+            File(home, "jre/lib"),
+            File(home, "jre/lib/server"),
+            File(home, "jre/lib/$arch"),
+            File(home, "jre/lib/$arch/server"),
+            File(home, "jre/lib/$arch/jli")
+        )
+        return candidateDirectories.filter { it.isDirectory }.map { it.absolutePath }.distinct()
+    }
+
+    /** Configure JAVA_HOME and every native-library directory used by the bundled JRE layouts. */
+    fun configureProcessEnvironment(context: Context, java: File, builder: ProcessBuilder) {
+        val home = java.parentFile?.parentFile
+            ?: throw IllegalStateException("Cannot determine Java runtime home from " + java.absolutePath)
+        val environment = builder.environment()
+        environment["JAVA_HOME"] = home.absolutePath
+        environment["JRE_HOME"] = home.absolutePath
+        environment["PATH"] = File(home, "bin").absolutePath +
+            File.pathSeparator + (environment["PATH"] ?: "")
+        val paths = listOf(context.applicationInfo.nativeLibraryDir) +
+            javaLibraryDirectories(context, java) +
+            listOf(environment["LD_LIBRARY_PATH"])
+        environment["LD_LIBRARY_PATH"] = paths.filterNotNull()
+            .filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
+    }
+
+    fun verifyInstalledRuntime(context: Context, major: Int, progress: (String) -> Unit = {}) {
+        val java = runtimePath(context, major)
+        if (!java.isFile || !java.canExecute()) {
+            throw IllegalStateException("Java $major is not installed or its bin/java file is not executable.")
+        }
+        verifyRuntime(context, java, major, progress)
     }
 
     private fun openConnection(url: String, accept: String): HttpURLConnection {
@@ -273,31 +324,29 @@ object RuntimeInstaller {
     }
 
     private fun verifyRuntime(context: Context, java: File, major: Int, progress: (String) -> Unit) {
-        progress("Testing Java " + major + " executable and Android linker…")
+        progress("Testing Java $major executable, version and Android linker…")
         val runtimeHome = java.parentFile?.parentFile
             ?: throw IllegalStateException("Cannot determine Java runtime home")
         val builder = ProcessBuilder(java.absolutePath, "-version").redirectErrorStream(true)
-        val environment = builder.environment()
-        val paths = listOf(
-            context.applicationInfo.nativeLibraryDir,
-            File(runtimeHome, "lib").absolutePath,
-            File(runtimeHome, "lib/server").absolutePath,
-            environment["LD_LIBRARY_PATH"]
-        ).filterNotNull().filter { it.isNotBlank() }.distinct()
-        environment["LD_LIBRARY_PATH"] = paths.joinToString(File.pathSeparator)
+        configureProcessEnvironment(context, java, builder)
 
+        val output = java.util.concurrent.atomic.AtomicReference("")
         val process = try {
             builder.start()
         } catch (e: Exception) {
-            throw IllegalStateException("Java " + major + " was downloaded and extracted, but Android could not launch it: " + e.message)
+            throw IllegalStateException(
+                "Java $major is present, but Android could not launch it: ${e.message}"
+            )
         }
         val reader = Thread {
-            try { process.inputStream.bufferedReader().use { it.readText() } } catch (_: Exception) { }
-        }.apply { isDaemon = true; start() }
+            try {
+                output.set(process.inputStream.bufferedReader().use { it.readText().takeLast(4000) })
+            } catch (_: Exception) { }
+        }.apply { isDaemon = true; name = "RustMC-Java-$major-version-check"; start() }
         val exitCode = try {
             if (!process.waitFor(45, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
-                throw IllegalStateException("Java " + major + " -version check timed out after 45 seconds")
+                throw IllegalStateException("Java $major -version check timed out after 45 seconds")
             }
             reader.join(2000)
             process.exitValue()
@@ -305,30 +354,56 @@ object RuntimeInstaller {
             try { process.destroyForcibly() } catch (_: Exception) { }
             throw e
         }
+        val versionOutput = output.get()
         if (exitCode != 0) {
             throw IllegalStateException(
-                "Java " + major + " executable failed its startup check (exit " + exitCode +
-                    "). Check the runtime ABI and Android linker libraries."
+                "Java $major failed its startup check (exit $exitCode). " +
+                    versionOutput.ifBlank { "Check the runtime ABI and Android linker libraries." }
+            )
+        }
+
+        val releaseFile = File(runtimeHome, "release")
+        val releaseVersion = if (releaseFile.isFile) {
+            Regex("""(?m)^JAVA_VERSION="([^"]+)"""")
+                .find(releaseFile.readText())?.groupValues?.getOrNull(1)
+        } else null
+        val outputVersion = Regex("""(?i)(?:openjdk|java) version "([^"]+)"""")
+            .find(versionOutput)?.groupValues?.getOrNull(1)
+        val actualVersion = releaseVersion ?: outputVersion
+            ?: throw IllegalStateException(
+                "Java $major started, but its version could not be identified. Output: " +
+                    versionOutput.ifBlank { "(empty)" }
+            )
+        val actualMajor = when {
+            actualVersion.startsWith("1.") -> actualVersion.removePrefix("1.").substringBefore('.').substringBefore('_').toIntOrNull()
+            else -> actualVersion.substringBefore('.').substringBefore('+').toIntOrNull()
+        }
+        if (actualMajor != major) {
+            throw IllegalStateException(
+                "The selected folder is named Java $major, but its runtime identifies as Java " +
+                    (actualMajor?.toString() ?: "unknown") + " ($actualVersion). Reinstall the matching runtime."
             )
         }
     }
 
     fun install(context: Context, major: Int, progress: (String) -> Unit) {
-        require(major in downloadableMajors) {
-            "Java " + major + " Android runtime download is not currently published. Choose Java 8, 17, 21 or 25."
-        }
         val info = deviceInfo(context)
         val arch = info.architecture
         val java = runtimePath(context, major)
         if (java.isFile && java.canExecute()) {
-            progress("Java " + major + " " + arch + " runtime is already installed")
-            return
+            try {
+                verifyRuntime(context, java, major, progress)
+                progress("Java $major $arch runtime is installed and passed its startup check")
+                return
+            } catch (e: Exception) {
+                progress("Existing Java $major runtime failed validation; repairing it. " + (e.message ?: ""))
+            }
+        }
+        if (!JavaRuntimeSupport.isDownloadableOn(major, arch)) {
+            throw IllegalStateException(JavaRuntimeSupport.unavailablePackageMessage(major, arch))
         }
         val root = File(context.filesDir, "runtime")
         if (!root.exists() && !root.mkdirs()) throw IllegalStateException("Could not create app runtime directory")
-        if (major == 25 && arch == "x86") {
-            throw IllegalStateException("Java 25 x86 is not published. Use Java 21 or import a compatible runtime manually.")
-        }
 
         val asset = findRuntimeAsset(context, major, arch, progress)
         val archive = File(context.cacheDir, asset.name)
@@ -398,22 +473,34 @@ object RuntimeInstaller {
             val target = java.parentFile?.parentFile
                 ?: throw IllegalStateException("Cannot determine the destination for Java " + major)
             val displaced = File(root, ".java-" + major + "-" + arch + "-old-" + System.currentTimeMillis())
-            if (target.exists() && !target.renameTo(displaced)) {
+            val hadPreviousRuntime = target.exists()
+            if (hadPreviousRuntime && !target.renameTo(displaced)) {
                 throw IllegalStateException("Could not move the previous Java " + major + " runtime aside")
             }
             if (!home.renameTo(target)) {
                 if (displaced.exists()) displaced.renameTo(target)
                 throw IllegalStateException("Could not activate the new Java " + major + " runtime; previous runtime was restored")
             }
+            try {
+                if (!java.isFile) {
+                    throw IllegalStateException("Java " + major + " " + arch + " runtime is missing after extraction")
+                }
+                java.setExecutable(true, true)
+                verifyRuntime(context, java, major, progress)
+            } catch (e: Exception) {
+                target.deleteRecursively()
+                if (displaced.exists() && !displaced.renameTo(target)) {
+                    throw IllegalStateException(
+                        "New Java $major failed validation and the previous runtime could not be restored: " + e.message
+                    )
+                }
+                throw e
+            }
             displaced.deleteRecursively()
         } finally {
             staging.deleteRecursively()
             archive.delete()
         }
-
-        if (!java.isFile) throw IllegalStateException("Java " + major + " " + arch + " runtime is missing after extraction")
-        java.setExecutable(true, true)
-        verifyRuntime(context, java, major, progress)
         progress("Java " + major + " " + arch + " runtime installed and passed its startup check")
     }
 }
