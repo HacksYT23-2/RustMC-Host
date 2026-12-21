@@ -143,7 +143,7 @@ internal fun MainActivity.importProfileTemplateUri(uri: android.net.Uri) {
                             return@setPositiveButton
                         }
                         val reservedPorts = ids.mapNotNull { existingId ->
-                            getSharedPreferences("profile_$existingId", MODE_PRIVATE)
+                            getSharedPreferences("profile_$existingId", android.content.Context.MODE_PRIVATE)
                                 .getString("port", null)?.toIntOrNull()
                         }.toSet()
                         val selectedPort = (25565..65535).firstOrNull { it !in reservedPorts }
@@ -157,7 +157,7 @@ internal fun MainActivity.importProfileTemplateUri(uri: android.net.Uri) {
                             return@setPositiveButton
                         }
                         try {
-                            getSharedPreferences("profile_$id", MODE_PRIVATE).edit()
+                            getSharedPreferences("profile_$id", android.content.Context.MODE_PRIVATE).edit()
                                 .putString("name", displayName)
                                 .putString("version", gameVersion)
                                 .putString("software", software)
@@ -187,7 +187,7 @@ internal fun MainActivity.importProfileTemplateUri(uri: android.net.Uri) {
                             recreate()
                         } catch (e: Exception) {
                             directory.deleteRecursively()
-                            getSharedPreferences("profile_$id", MODE_PRIVATE).edit().clear().apply()
+                            getSharedPreferences("profile_$id", android.content.Context.MODE_PRIVATE).edit().clear().apply()
                             console.text = "Could not create the template profile: " + e.message
                         }
                     }
