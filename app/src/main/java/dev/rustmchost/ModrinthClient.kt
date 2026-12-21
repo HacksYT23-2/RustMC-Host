@@ -68,6 +68,19 @@ object ModrinthClient {
         }
     }
 
+    fun project(identifier: String): Project {
+        require(identifier.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Invalid Modrinth project identifier" }
+        val item = JSONObject(getText("$API/project/$identifier"))
+        return Project(
+            id = item.getString("id"),
+            slug = item.optString("slug", identifier),
+            title = item.optString("title", item.optString("slug", identifier)),
+            description = item.optString("description"),
+            projectType = item.optString("project_type", "mod"),
+            downloads = item.optLong("downloads")
+        )
+    }
+
     fun versions(project: Project, gameVersion: String, loader: String): List<FileVersion> {
         val root = JSONArray(getText("$API/project/${project.id}/version"))
         val result = mutableListOf<FileVersion>()
