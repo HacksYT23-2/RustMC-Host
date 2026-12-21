@@ -47,8 +47,8 @@ object JavaRuntimeSupport {
         val minor = match.groupValues[2].toIntOrNull() ?: return null
         val patch = match.groupValues[3].toIntOrNull() ?: 0
         return when {
-            first >= 26 -> 25
-            first > 1 -> 25
+            first == 26 -> 25
+            first > 26 || first != 1 -> null
             minor > 20 || (minor == 20 && patch >= 5) -> 21
             minor >= 18 -> 17
             // Minecraft 1.17 requires Java 16; Java 17 is the available
@@ -66,8 +66,8 @@ object JavaRuntimeSupport {
         val minor = match.groupValues[2].toIntOrNull() ?: return "Minecraft version not recognized."
         val patch = match.groupValues[3].toIntOrNull() ?: 0
         return when {
-            first >= 26 -> "Java 25 required by Minecraft 26.1 and newer"
-            first > 1 -> "Java 25 required by this Minecraft version family"
+            first == 26 -> "Java 25 required by Minecraft 26.1 and newer"
+            first > 26 || first != 1 -> "This Minecraft version family is not recognized. Choose Java manually."
             minor > 20 || (minor == 20 && patch >= 5) ->
                 "Java 21 required by Minecraft 1.20.5–1.21.x"
             minor >= 18 -> "Java 17 required by Minecraft 1.18–1.20.4"
