@@ -3,6 +3,7 @@ package dev.rustmchost
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
@@ -176,6 +177,7 @@ class MinecraftServerService : Service() {
                 val child = builder.start()
                 session.process = child
                 runningMarker.writeText("pid=" + (processId(child) ?: 0L) + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
+                postServerEvent(profileId, "Server process launched", "The Java process started. Wait for Minecraft to report Done before inviting players.")
                 startMonitor(session, config.software)
                 var exitCode = -1
                 FileOutputStream(logFile, true).bufferedWriter().use { output ->
@@ -191,6 +193,10 @@ class MinecraftServerService : Service() {
                 session.monitor?.interrupt()
                 session.monitor = null
                 session.process = null
+                if (!session.stopRequested) {
+                    val title = if (exitCode == 0) "Server process stopped" else "Server crashed"
+                    postServerEvent(profileId, title, "The server process exited with code $exitCode.")
+                }
                 if (!config.autoRestart || session.stopRequested || exitCode == 0 || restartCount >= 3) break
                 restartCount++
                 logFile.appendText(
@@ -202,6 +208,7 @@ class MinecraftServerService : Service() {
         } catch (e: Exception) {
             logFile.parentFile?.mkdirs()
             logFile.appendText("\nRustMC Host launch error: " + e.message + "\n")
+            postServerEvent(profileId, "Server failed to start", e.message ?: "Unknown launch error")
         } finally {
             session.monitor?.interrupt()
             session.monitor = null
@@ -270,6 +277,48 @@ class MinecraftServerService : Service() {
                 try { running.destroyForcibly() } catch (_: Exception) { }
             }
         }.apply { name = "RustMC-Stop-" + session.profileId; isDaemon = true; start() }
+    }
+
+    private fun postServerEvent(profileId: String, title: String, message: String) {
+        try {
+            val base = File(filesDir, "servers/$profileId").apply { mkdirs() }
+            val safeMessage = message.replace('\n', ' ').take(500)
+            File(base, ".rustmc-events.log").appendText(
+                "${System.currentTimeMillis()} | $title | $safeMessage\\n"
+            )
+            val manager = getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(
+                    NotificationChannel("mcserver-events", "Minecraft server events", NotificationManager.IMPORTANCE_DEFAULT)
+                )
+            }
+            val openApp = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra("profileId", profileId)
+            }
+            val pending = PendingIntent.getActivity(
+                this,
+                profileId.hashCode(),
+                openApp,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(this, "mcserver-events")
+            } else {
+                Notification.Builder(this)
+            }
+            manager.notify(
+                2000 + (profileId.hashCode() and 0x3ff),
+                builder.setContentTitle("RustMC Host · $title")
+                    .setContentText(profileId + ": " + safeMessage)
+                    .setSmallIcon(android.R.drawable.stat_sys_warning)
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .build()
+            )
+        } catch (_: SecurityException) {
+            // Android 13+ notification permission may be denied; the event remains in the profile log.
+        } catch (_: Exception) { }
     }
 
     private fun updateNotification() {
