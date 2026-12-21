@@ -99,8 +99,8 @@ object RuntimeInstaller {
     fun selectableMajors(context: Context, selectedMajor: Int? = null): List<Int> =
         JavaRuntimeSupport.selectableMajors(context, selectedMajor)
 
-    fun downloadableMajorsOn(context: Context): List<Int> =
-        JavaRuntimeSupport.downloadableMajorsOn(runtimeArch(context))
+    fun downloadableMajorsOn(architecture: String): List<Int> =
+        JavaRuntimeSupport.downloadableMajorsOn(architecture)
 
     /** Adds both modern and Java 8 architecture-specific native-library folders. */
     fun javaLibraryDirectories(context: Context, java: File): List<String> {
