@@ -341,7 +341,9 @@ object RuntimeInstaller {
         progress("Testing Java $major executable, version and Android linker…")
         val runtimeHome = java.parentFile?.parentFile
             ?: throw IllegalStateException("Cannot determine Java runtime home")
-        val builder = ProcessBuilder(java.absolutePath, "-version").redirectErrorStream(true)
+        val builder = ProcessBuilder(java.absolutePath, "-version")
+            .directory(runtimeHome)
+            .redirectErrorStream(true)
         configureProcessEnvironment(context, java, builder)
 
         val output = AtomicReference("")
