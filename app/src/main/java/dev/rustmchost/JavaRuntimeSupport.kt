@@ -40,15 +40,16 @@ object JavaRuntimeSupport {
 
     fun recommendedMajor(minecraftVersion: String): Int? {
         val value = minecraftVersion.trim()
-        // Snapshots need exact Mojang metadata. These semantic-version rules
-        // cover released game versions and keep manual snapshot selection safe.
-        val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(value) ?: return null
+        // Mojang version families are 1.x through 1.21 and calendar versions
+        // 26.x onward. Do not infer Java for snapshots or unrecognized formats.
+        val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?$").find(value) ?: return null
         val first = match.groupValues[1].toIntOrNull() ?: return null
         val minor = match.groupValues[2].toIntOrNull() ?: return null
         val patch = match.groupValues[3].toIntOrNull() ?: 0
         return when {
-            first == 26 -> 25
-            first > 26 || first != 1 -> null
+            first == 26 && minor >= 1 -> 25
+            first == 26 -> null
+            first != 1 || minor > 21 -> null
             minor > 20 || (minor == 20 && patch >= 5) -> 21
             minor >= 18 -> 17
             // Minecraft 1.17 requires Java 16; Java 17 is the available
