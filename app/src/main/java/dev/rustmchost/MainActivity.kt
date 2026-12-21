@@ -240,7 +240,7 @@ class MainActivity : Activity() {
         val profileRow = row()
         addPair(profileRow,
             actionButton("Server manager") { manageProfiles() },
-            actionButton("Browse files") { openServerDirectory(serverDir) })
+            actionButton("Browse files") { startActivity(Intent(this, FileManagerActivity::class.java).putExtra(FileManagerActivity.EXTRA_PROFILE, activeProfileId)) })
         page.addView(profileRow)
         val softwareRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(softwareRow,
