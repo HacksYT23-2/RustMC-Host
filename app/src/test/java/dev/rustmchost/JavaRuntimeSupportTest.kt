@@ -21,8 +21,7 @@ class JavaRuntimeSupportTest {
             "1.20.5" to 21,
             "1.21" to 21,
             "1.21.11" to 21,
-            "26.1" to 25,
-            "27.0" to 25
+            "26.1" to 25
         )
         cases.forEach { (version, expectedMajor) ->
             assertEquals("Minecraft $version", expectedMajor, JavaRuntimeSupport.recommendedMajor(version) ?: -1)
@@ -32,6 +31,7 @@ class JavaRuntimeSupportTest {
     @Test
     fun unknownVersionDoesNotGuessAJavaMajor() {
         assertNull(JavaRuntimeSupport.recommendedMajor("snapshot-26w01a"))
+        assertNull(JavaRuntimeSupport.recommendedMajor("27.0"))
         assertNull(JavaRuntimeSupport.recommendedMajor("not-a-version"))
         assertNull(JavaRuntimeSupport.recommendedMajor(""))
     }
