@@ -2,7 +2,6 @@ package dev.rustmchost
 
 import android.app.AlertDialog
 import android.graphics.Color
-import android.widget.TextView
 import java.io.File
 import java.util.UUID
 
@@ -70,7 +69,7 @@ internal fun MainActivity.openModUpdateManager() {
                                     "RustMC Host will download to a staging folder, preserve the previous file in app-private update backups, then replace the installed file. The server must be stopped."
                             )
                             .setNegativeButton("Later", null)
-                            .setPositiveButton("Install update") { _, _ -> installTrackedModUpdate(check.installed, check.latest) }
+                            .setPositiveButton("Install update") { _, _ -> installTrackedModUpdate(check.installed, check.latest!!) }
                             .show()
                         else -> showModUpdateMessage(check.installed.title, "This project is already on its latest compatible version.")
                     }
