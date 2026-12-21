@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.json.JSONObject
@@ -97,6 +98,9 @@ object RuntimeInstaller {
 
     fun selectableMajors(context: Context, selectedMajor: Int? = null): List<Int> =
         JavaRuntimeSupport.selectableMajors(context, selectedMajor)
+
+    fun downloadableMajorsOn(context: Context): List<Int> =
+        JavaRuntimeSupport.downloadableMajorsOn(runtimeArch(context))
 
     /** Adds both modern and Java 8 architecture-specific native-library folders. */
     fun javaLibraryDirectories(context: Context, java: File): List<String> {
@@ -330,7 +334,7 @@ object RuntimeInstaller {
         val builder = ProcessBuilder(java.absolutePath, "-version").redirectErrorStream(true)
         configureProcessEnvironment(context, java, builder)
 
-        val output = java.util.concurrent.atomic.AtomicReference("")
+        val output = AtomicReference("")
         val process = try {
             builder.start()
         } catch (e: Exception) {
@@ -342,7 +346,7 @@ object RuntimeInstaller {
             try {
                 output.set(process.inputStream.bufferedReader().use { it.readText().takeLast(4000) })
             } catch (_: Exception) { }
-        }.apply { isDaemon = true; name = "RustMC-Java-$major-version-check"; start() }
+        }.apply { isDaemon = true; name = "RustMC-Java-${major}-version-check"; start() }
         val exitCode = try {
             if (!process.waitFor(45, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -364,10 +368,10 @@ object RuntimeInstaller {
 
         val releaseFile = File(runtimeHome, "release")
         val releaseVersion = if (releaseFile.isFile) {
-            Regex("""(?m)^JAVA_VERSION="([^"]+)"""")
+            Regex("(?m)^JAVA_VERSION=\\"([^\\"]+)\\"")
                 .find(releaseFile.readText())?.groupValues?.getOrNull(1)
         } else null
-        val outputVersion = Regex("""(?i)(?:openjdk|java) version "([^"]+)"""")
+        val outputVersion = Regex("(?i)(?:openjdk|java) version \\"([^\\"]+)\\"")
             .find(versionOutput)?.groupValues?.getOrNull(1)
         val actualVersion = releaseVersion ?: outputVersion
             ?: throw IllegalStateException(
