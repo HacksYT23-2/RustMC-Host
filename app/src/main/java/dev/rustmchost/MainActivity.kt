@@ -2396,6 +2396,10 @@ class MainActivity : Activity() {
     @Deprecated("Document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 16 && resultCode == RESULT_OK && data?.data != null) {
+            importProfileTemplateUri(data.data!!)
+            return
+        }
         if (requestCode == 15 && resultCode != RESULT_OK) {
             prefs.edit().putBoolean("autoCloudBackup", false).apply()
             console.text = "Cloud backup folder selection was canceled. Daily cloud sync remains disabled."
