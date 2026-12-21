@@ -75,7 +75,7 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
             val selectedSoftware = softwareOptions[software.selectedItemPosition]
             val selectedJava = javaOptions[java.selectedItemPosition]
             val reservedPorts = ids.mapNotNull { existingId ->
-                getSharedPreferences("profile_$existingId", MODE_PRIVATE)
+                getSharedPreferences("profile_$existingId", android.content.Context.MODE_PRIVATE)
                     .getString("port", null)?.toIntOrNull()
             }.toSet()
             val selectedPort = (25565..65535).firstOrNull { it !in reservedPorts }
@@ -89,7 +89,7 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
                     WorldBackupManager.restoreBackup(this, id, backup)
                     val forgeRoot = File(filesDir, "servers/$id/libraries/net/minecraftforge/forge")
                     val forgeId = forgeRoot.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }?.name.orEmpty()
-                    getSharedPreferences("profile_$id", MODE_PRIVATE).edit()
+                    getSharedPreferences("profile_$id", android.content.Context.MODE_PRIVATE).edit()
                         .putString("name", displayName)
                         .putString("version", mcVersion)
                         .putString("software", selectedSoftware)
@@ -113,7 +113,7 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
                     }
                 } catch (e: Exception) {
                     File(filesDir, "servers/$id").deleteRecursively()
-                    getSharedPreferences("profile_$id", MODE_PRIVATE).edit().clear().apply()
+                    getSharedPreferences("profile_$id", android.content.Context.MODE_PRIVATE).edit().clear().apply()
                     runOnUiThread {
                         status.text = "● PROFILE IMPORT FAILED"
                         console.text = "Profile migration failed: " + e.message
