@@ -53,27 +53,41 @@ internal fun MainActivity.downloadServerSoftware() {
             val type = kinds[picker.selectedItemPosition].uppercase()
             val gameVersion = mcVersion.text.toString().trim()
             if (gameVersion.isBlank()) { console.text = "Enter a Minecraft version."; return@setPositiveButton }
-            val javaPath = RuntimeInstaller.runtimePath(this, javaMajor)
-            if (type == "FORGE" && !javaPath.exists()) {
-                console.text = "Install Java $javaMajor first. Forge installation runs its installer using this runtime."
-                return@setPositiveButton
-            }
+            val requiredJava = JavaRuntimeSupport.recommendedMajor(gameVersion) ?: javaMajor
+            val runtimeMajor = if (javaMajor < requiredJava) requiredJava else javaMajor
+            val javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
             status.text = "● INSTALLING $type"
-            console.text = "Preparing $type $gameVersion…"
+            console.text = "Preparing $type $gameVersion and Java $runtimeMajor…"
             Thread {
                 try {
+                    if (!javaPath.isFile || !javaPath.canExecute()) {
+                        if (!RuntimeInstaller.isDownloadableOn(this, runtimeMajor)) {
+                            throw IllegalStateException(
+                                JavaRuntimeSupport.unavailablePackageMessage(runtimeMajor, RuntimeInstaller.runtimeArch(this))
+                            )
+                        }
+                        RuntimeInstaller.install(this, runtimeMajor) { message ->
+                            runOnUiThread { console.text = message }
+                        }
+                    } else {
+                        RuntimeInstaller.verifyInstalledRuntime(this, runtimeMajor) { message ->
+                            runOnUiThread { console.text = message }
+                        }
+                    }
                     val result = ServerSoftwareInstaller.install(
                         this, type, gameVersion, forgeBuild.text.toString().trim(),
                         serverDir, if (type == "FORGE") javaPath else null
                     ) { message -> runOnUiThread { console.text = message } }
                     runOnUiThread {
                         version = result.minecraftVersion
+                        javaMajor = runtimeMajor
                         prefs.edit().putString("software", result.software)
-                            .putString("forgeId", result.forgeId ?: "").putString("version", version).apply()
+                            .putString("forgeId", result.forgeId ?: "").putString("version", version)
+                            .putInt("javaMajor", runtimeMajor).apply()
                         writeProperties()
                         status.text = "● $type INSTALLED"
                         refreshProfile()
-                        console.text = "$type $version installed in ${serverDir.absolutePath}"
+                        console.text = "$type $version installed with Java $runtimeMajor in ${serverDir.absolutePath}"
                     }
                 } catch (e: Exception) {
                     runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Server software error: ${e.message}" }
@@ -295,11 +309,30 @@ internal fun MainActivity.installRuntime() {
                 runtimeStatus.text = "Java $major is not installed. Install it first."
                 return@setOnClickListener
             }
-            javaMajor = major
-            prefs.edit().putInt("javaMajor", major).apply()
-            refreshProfile()
-            status.text = "● JAVA $major SELECTED"
-            runtimeStatus.text = "● Java $major is now selected for profile $activeProfileId."
+            val selectButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            selectButton.isEnabled = false
+            runtimeStatus.text = "Verifying Java $major executable and runtime version…"
+            Thread {
+                try {
+                    RuntimeInstaller.verifyInstalledRuntime(this, major) { message ->
+                        runOnUiThread { runtimeStatus.text = message }
+                    }
+                    runOnUiThread {
+                        javaMajor = major
+                        prefs.edit().putInt("javaMajor", major).apply()
+                        refreshProfile()
+                        status.text = "● JAVA $major SELECTED"
+                        runtimeStatus.text = "● Java $major passed verification and is selected for profile $activeProfileId."
+                        selectButton.isEnabled = true
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        runtimeStatus.text = "Java $major failed verification: ${e.message}"
+                        console.text = runtimeStatus.text
+                        selectButton.isEnabled = true
+                    }
+                }
+            }.start()
         }
         val installButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         installButton.setOnClickListener {
