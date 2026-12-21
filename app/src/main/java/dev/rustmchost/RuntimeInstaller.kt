@@ -1,4 +1,5 @@
 package dev.rustmchost
+
 import android.content.Context
 import java.io.BufferedInputStream
 import java.io.File
@@ -7,87 +8,356 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.json.JSONObject
 
 object RuntimeInstaller {
-    private const val HOSTCRAFT_RELEASE = "https://github.com/Project-crafting/openjdk-android-hostcraft/releases/latest/download"
+    private const val HOSTCRAFT_API =
+        "https://api.github.com/repos/Project-crafting/openjdk-android-hostcraft/releases/latest"
+    private const val USER_AGENT = "HacksYT23/RustMC-Host/0.4.0 (https://github.com/HacksYT23-2/RustMC-Host)"
+    private const val CONNECT_TIMEOUT_MS = 30000
+    private const val DOWNLOAD_TIMEOUT_MS = 600000
+    private const val MAX_RELEASE_CACHE_AGE_MS = 12L * 60L * 60L * 1000L
+
     val downloadableMajors = listOf(8, 17, 21, 25)
     val supportedMajors = listOf(8, 17, 21, 22, 25)
 
-    // Waydroid and other x86 Android containers need x86_64 OpenJDK, not phone ARM64 builds.
-    fun runtimeArch(context: Context): String {
-        val abi = context.applicationInfo.nativeLibraryDir ?: ""
-        return when {
-            android.os.Build.SUPPORTED_ABIS.any { it == "x86_64" } || abi.contains("x86_64") -> "x86_64"
-            android.os.Build.SUPPORTED_ABIS.any { it == "x86" } || abi.contains("x86") -> "x86"
-            android.os.Build.SUPPORTED_ABIS.any { it == "arm64-v8a" } -> "aarch64"
-            android.os.Build.SUPPORTED_ABIS.any { it == "armeabi-v7a" } -> "arm"
-            else -> throw IllegalStateException("Unsupported Android CPU ABI: " + android.os.Build.SUPPORTED_ABIS.joinToString())
+    data class DeviceRuntimeInfo(
+        val architecture: String,
+        val supportedAbis: List<String>,
+        val androidRelease: String,
+        val androidApi: Int
+    )
+
+    private data class RuntimeAsset(
+        val name: String,
+        val url: String,
+        val size: Long,
+        val sha256: String,
+        val releaseTag: String
+    )
+
+    fun deviceInfo(context: Context): DeviceRuntimeInfo {
+        val abis = android.os.Build.SUPPORTED_ABIS?.toList().orEmpty()
+        val nativeDir = context.applicationInfo.nativeLibraryDir.orEmpty()
+        val architecture = when {
+            abis.any { it == "x86_64" } || nativeDir.contains("x86_64") -> "x86_64"
+            abis.any { it == "x86" } || (nativeDir.contains("/x86") && !nativeDir.contains("x86_64")) -> "x86"
+            abis.any { it == "arm64-v8a" } || nativeDir.contains("arm64") -> "aarch64"
+            abis.any { it == "armeabi-v7a" || it == "armeabi" } || nativeDir.contains("/arm") -> "arm"
+            else -> throw IllegalStateException(
+                "Unsupported Android CPU ABI. Android reports: " +
+                    (abis.joinToString().ifBlank { "no supported ABIs" }) +
+                    "; nativeLibraryDir=$nativeDir"
+            )
         }
+        return DeviceRuntimeInfo(
+            architecture = architecture,
+            supportedAbis = abis,
+            androidRelease = android.os.Build.VERSION.RELEASE ?: "unknown",
+            androidApi = android.os.Build.VERSION.SDK_INT
+        )
     }
+
+    fun runtimeArch(context: Context): String = deviceInfo(context).architecture
 
     fun runtimePath(context: Context, major: Int): File {
         val arch = runtimeArch(context)
         val current = File(context.filesDir, "runtime/java-$major-$arch-openjdk/bin/java")
-        // Preserve runtimes downloaded by older ARM64 builds when upgrading the app.
+        // Preserve runtimes installed by older ARM64 versions of RustMC Host.
         val legacyArm64 = File(context.filesDir, "runtime/java-$major-openjdk/bin/java")
-        return if (arch == "aarch64" && !current.exists() && legacyArm64.exists()) legacyArm64 else current
+        return if (arch == "aarch64" && !current.isFile && legacyArm64.isFile) legacyArm64 else current
+    }
+
+    private fun openConnection(url: String, accept: String): HttpURLConnection {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = CONNECT_TIMEOUT_MS
+        connection.readTimeout = DOWNLOAD_TIMEOUT_MS
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", USER_AGENT)
+        connection.setRequestProperty("Accept", accept)
+        return connection
+    }
+
+    private fun responseError(connection: HttpURLConnection, operation: String): String {
+        val code = try { connection.responseCode } catch (_: Exception) { -1 }
+        val detail = try {
+            val stream = connection.errorStream ?: connection.inputStream
+            stream.bufferedReader().use { it.readText().take(1500) }
+        } catch (_: Exception) { connection.responseMessage ?: "No server detail" }
+        return operation + " failed (HTTP " + code + "): " + detail
+    }
+
+    private fun loadLatestRelease(context: Context, progress: (String) -> Unit): JSONObject {
+        val cache = File(context.filesDir, "runtime/hostcraft-latest-release.json")
+        if (cache.isFile && System.currentTimeMillis() - cache.lastModified() < MAX_RELEASE_CACHE_AGE_MS) {
+            try {
+                progress("Using cached Java package catalog…")
+                return JSONObject(cache.readText())
+            } catch (_: Exception) {
+                cache.delete()
+            }
+        }
+
+        progress("Checking published Android Java packages…")
+        val connection = openConnection(HOSTCRAFT_API, "application/vnd.github+json")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                if (cache.isFile && System.currentTimeMillis() - cache.lastModified() < 7L * 24L * 60L * 60L * 1000L) {
+                    progress("GitHub package catalog is temporarily unavailable; using the recent cached catalog…")
+                    return JSONObject(cache.readText())
+                }
+                throw IllegalStateException(responseError(connection, "Java package catalog lookup"))
+            }
+            val responseText = connection.inputStream.bufferedReader().use { it.readText() }
+            val release = JSONObject(responseText)
+            if (release.optBoolean("draft", false)) throw IllegalStateException("Latest Java runtime release is still a draft")
+            cache.parentFile?.mkdirs()
+            val temporary = File(cache.parentFile, cache.name + ".part")
+            temporary.writeText(responseText)
+            if (cache.exists()) cache.delete()
+            if (!temporary.renameTo(cache)) {
+                temporary.delete()
+                throw IllegalStateException("Could not cache the Java package catalog")
+            }
+            return release
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun findRuntimeAsset(
+        context: Context,
+        major: Int,
+        arch: String,
+        progress: (String) -> Unit
+    ): RuntimeAsset {
+        val filename = "jre-" + major + "-" + arch + ".tar.xz"
+        val release = loadLatestRelease(context, progress)
+        val assets = release.optJSONArray("assets")
+            ?: throw IllegalStateException("HostCraft release " + release.optString("tag_name") + " has no asset list")
+        for (index in 0 until assets.length()) {
+            val item = assets.getJSONObject(index)
+            if (item.optString("name") != filename) continue
+            if (item.optString("state") != "uploaded") {
+                throw IllegalStateException("Java " + major + " " + arch + " package exists but GitHub has not finished uploading it")
+            }
+            val url = item.optString("browser_download_url")
+            val size = item.optLong("size", -1L)
+            val digest = item.optString("digest").removePrefix("sha256:").lowercase()
+            if (!url.startsWith("https://") || size <= 0L || !digest.matches(Regex("[a-f0-9]{64}"))) {
+                throw IllegalStateException("Java package metadata is incomplete for " + filename)
+            }
+            return RuntimeAsset(
+                name = filename,
+                url = url,
+                size = size,
+                sha256 = digest,
+                releaseTag = release.optString("tag_name", "unknown")
+            )
+        }
+        val available = (0 until assets.length()).map { assets.getJSONObject(it).optString("name") }
+            .filter { it.startsWith("jre-" + major + "-") }
+        throw IllegalStateException(
+            "Java " + major + " for " + arch + " is not published in HostCraft release " +
+                release.optString("tag_name") + ". Available Java " + major + " packages: " +
+                available.joinToString().ifBlank { "none" }
+        )
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun downloadAsset(
+        asset: RuntimeAsset,
+        destination: File,
+        progress: (String) -> Unit
+    ) {
+        val partial = File(destination.parentFile, destination.name + ".part")
+        partial.delete()
+        val connection = openConnection(asset.url, "application/octet-stream")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException(responseError(connection, "Java " + asset.name + " download"))
+            }
+            val declaredSize = connection.contentLengthLong
+            if (declaredSize > 0L && declaredSize != asset.size) {
+                throw IllegalStateException(
+                    "GitHub returned an unexpected size for " + asset.name +
+                        ": expected " + asset.size + ", received " + declaredSize
+                )
+            }
+            var copied = 0L
+            var lastReported = 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(partial).use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        if (copied > asset.size) {
+                            throw IllegalStateException("Java runtime download exceeded the published file size")
+                        }
+                        output.write(buffer, 0, count)
+                        if (copied - lastReported >= 1024L * 1024L) {
+                            lastReported = copied
+                            val percent = (copied * 100L / asset.size).toInt().coerceIn(0, 100)
+                            progress(
+                                "Downloading " + asset.name + ": " + percent + "% (" +
+                                    (copied / (1024 * 1024)) + " / " +
+                                    (asset.size / (1024 * 1024)) + " MB)"
+                            )
+                        }
+                    }
+                }
+            }
+            if (copied != asset.size) {
+                throw IllegalStateException(
+                    "Incomplete Java download: received " + copied + " of " + asset.size +
+                        " bytes. Check your connection and retry."
+                )
+            }
+            progress("Verifying Java runtime SHA-256…")
+            val actualHash = sha256(partial)
+            if (!actualHash.equals(asset.sha256, true)) {
+                throw SecurityException("Java runtime checksum mismatch. The download was discarded; please retry on a stable connection.")
+            }
+            if (destination.exists() && !destination.delete()) {
+                throw IllegalStateException("Could not replace the old Java runtime archive")
+            }
+            if (!partial.renameTo(destination)) {
+                throw IllegalStateException("Could not finalize the downloaded Java archive")
+            }
+        } catch (e: Exception) {
+            partial.delete()
+            throw e
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun verifyRuntime(context: Context, java: File, major: Int, progress: (String) -> Unit) {
+        progress("Testing Java " + major + " executable and Android linker…")
+        val runtimeHome = java.parentFile?.parentFile
+            ?: throw IllegalStateException("Cannot determine Java runtime home")
+        val builder = ProcessBuilder(java.absolutePath, "-version").redirectErrorStream(true)
+        val environment = builder.environment()
+        val paths = listOf(
+            context.applicationInfo.nativeLibraryDir,
+            File(runtimeHome, "lib").absolutePath,
+            File(runtimeHome, "lib/server").absolutePath,
+            environment["LD_LIBRARY_PATH"]
+        ).filterNotNull().filter { it.isNotBlank() }.distinct()
+        environment["LD_LIBRARY_PATH"] = paths.joinToString(File.pathSeparator)
+
+        val process = try {
+            builder.start()
+        } catch (e: Exception) {
+            throw IllegalStateException("Java " + major + " was downloaded and extracted, but Android could not launch it: " + e.message)
+        }
+        val reader = Thread {
+            try { process.inputStream.bufferedReader().use { it.readText() } } catch (_: Exception) { }
+        }.apply { isDaemon = true; start() }
+        val exitCode = try {
+            if (!process.waitFor(45, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                throw IllegalStateException("Java " + major + " -version check timed out after 45 seconds")
+            }
+            reader.join(2000)
+            process.exitValue()
+        } catch (e: Exception) {
+            try { process.destroyForcibly() } catch (_: Exception) { }
+            throw e
+        }
+        if (exitCode != 0) {
+            throw IllegalStateException(
+                "Java " + major + " executable failed its startup check (exit " + exitCode +
+                    "). Check the runtime ABI and Android linker libraries."
+            )
+        }
     }
 
     fun install(context: Context, major: Int, progress: (String) -> Unit) {
         require(major in downloadableMajors) {
-            "Java $major Android runtime download is not currently published. Import a compatible runtime into files/runtime/java-$major-${runtimeArch(context)}-openjdk/ instead."
+            "Java " + major + " Android runtime download is not currently published. Choose Java 8, 17, 21 or 25."
+        }
+        val info = deviceInfo(context)
+        val arch = info.architecture
+        val java = runtimePath(context, major)
+        if (java.isFile && java.canExecute()) {
+            progress("Java " + major + " " + arch + " runtime is already installed")
+            return
         }
         val root = File(context.filesDir, "runtime")
-        val java = runtimePath(context, major)
-        if (java.exists()) { progress("Java $major runtime already installed"); return }
-        root.mkdirs()
-        val arch = runtimeArch(context)
-        if (major == 25 && arch == "x86") throw IllegalStateException("Java 25 x86 is not published. Use Java 21 or a compatible manually imported runtime.")
-        val asset = "jre-$major-$arch.tar.xz"
-        val conn = URL("$HOSTCRAFT_RELEASE/$asset").openConnection() as HttpURLConnection
-        conn.connectTimeout = 20000; conn.readTimeout = 120000; conn.instanceFollowRedirects = true
-        progress("Downloading Android OpenJDK $major $arch…")
-        conn.connect()
-        if (conn.responseCode !in 200..299) throw IllegalStateException("Java $major runtime download HTTP " + conn.responseCode)
-        val archive = File(context.cacheDir, asset)
-        conn.inputStream.use { input -> FileOutputStream(archive).use { output -> input.copyTo(output) } }
-        progress("Extracting Java $major runtime…")
-        val staging = File(root, "staging-$major")
-        staging.deleteRecursively(); staging.mkdirs()
+        if (!root.exists() && !root.mkdirs()) throw IllegalStateException("Could not create app runtime directory")
+        if (major == 25 && arch == "x86") {
+            throw IllegalStateException("Java 25 x86 is not published. Use Java 21 or import a compatible runtime manually.")
+        }
+
+        val asset = findRuntimeAsset(context, major, arch, progress)
+        val archive = File(context.cacheDir, asset.name)
+        progress(
+            "Device: " + info.architecture + " · Android " + info.androidRelease + " (API " + info.androidApi + ")\n" +
+                "Supported ABIs: " + info.supportedAbis.joinToString() + "\n" +
+                "Package: " + asset.name + " · " + (asset.size / (1024 * 1024)) + " MB · " + asset.releaseTag
+        )
+        downloadAsset(asset, archive, progress)
+
+        val staging = File(root, "staging-" + major + "-" + arch + "-" + System.currentTimeMillis())
+        if (!staging.mkdirs()) throw IllegalStateException("Could not create Java extraction staging directory")
         try {
+            progress("Extracting Java " + major + " " + arch + " runtime…")
             BufferedInputStream(archive.inputStream()).use { raw ->
                 XZCompressorInputStream(raw).use { xz ->
                     TarArchiveInputStream(xz).use { tar ->
                         var entry = tar.nextTarEntry
                         while (entry != null) {
-                            // Tarballs commonly include harmless root entries like "." or "./".
-                            // Normalize those while still rejecting absolute paths and traversal.
                             val rawName = entry.name.replace('\\', '/')
                             var normalizedName = rawName
                             while (normalizedName.startsWith("./")) normalizedName = normalizedName.removePrefix("./")
                             val parts = normalizedName.split('/')
                             if (rawName.startsWith('/') || parts.any { it == ".." }) {
-                                throw SecurityException("Unsafe archive path: ${entry.name}")
+                                throw SecurityException("Unsafe Java archive path: " + entry.name)
                             }
                             if (normalizedName.isBlank() || normalizedName == ".") {
                                 entry = tar.nextTarEntry
                                 continue
                             }
-                            val out = File(staging, normalizedName)
-                            if (!out.canonicalPath.startsWith(staging.canonicalPath + File.separator)) throw SecurityException("Unsafe archive path: ${entry.name}")
+                            val output = File(staging, normalizedName)
+                            if (!output.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
+                                throw SecurityException("Unsafe Java archive path: " + entry.name)
+                            }
                             when {
-                                entry.isDirectory -> out.mkdirs()
+                                entry.isDirectory -> output.mkdirs()
                                 entry.isSymbolicLink -> {
-                                    out.parentFile?.mkdirs()
-                                    out.delete()
-                                    Files.createSymbolicLink(out.toPath(), Paths.get(entry.linkName))
+                                    val link = Paths.get(entry.linkName)
+                                    if (link.isAbsolute || entry.linkName.replace('\\', '/').split('/').any { it == ".." }) {
+                                        throw SecurityException("Unsafe symbolic link in Java archive: " + entry.name)
+                                    }
+                                    output.parentFile?.mkdirs()
+                                    output.delete()
+                                    Files.createSymbolicLink(output.toPath(), link)
                                 }
                                 else -> {
-                                    out.parentFile?.mkdirs()
-                                    FileOutputStream(out).use { tar.copyTo(it) }
-                                    if (entry.mode and 73 != 0) out.setExecutable(true, false)
+                                    output.parentFile?.mkdirs()
+                                    FileOutputStream(output).use { tar.copyTo(it) }
+                                    if (entry.mode and 73 != 0) output.setExecutable(true, false)
                                 }
                             }
                             entry = tar.nextTarEntry
@@ -95,18 +365,32 @@ object RuntimeInstaller {
                     }
                 }
             }
-            // Locate the JRE home (the folder containing bin/java), whatever the archive's top-level layout is.
-            val home = staging.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name == "java" && it.parentFile?.name == "bin" }
-                ?.parentFile?.parentFile ?: throw IllegalStateException("Java $major archive extracted but bin/java not found")
-            val target = java.parentFile!!.parentFile!!
-            target.deleteRecursively()
-            if (!home.renameTo(target)) throw IllegalStateException("Could not move Java $major runtime into place")
+
+            val home = staging.walkTopDown().maxDepth(3).firstOrNull {
+                it.isFile && it.name == "java" && it.parentFile?.name == "bin"
+            }?.parentFile?.parentFile ?: throw IllegalStateException(
+                "Java " + major + " " + arch + " archive extracted, but bin/java was not found"
+            )
+
+            val target = java.parentFile?.parentFile
+                ?: throw IllegalStateException("Cannot determine the destination for Java " + major)
+            val displaced = File(root, ".java-" + major + "-" + arch + "-old-" + System.currentTimeMillis())
+            if (target.exists() && !target.renameTo(displaced)) {
+                throw IllegalStateException("Could not move the previous Java " + major + " runtime aside")
+            }
+            if (!home.renameTo(target)) {
+                if (displaced.exists()) displaced.renameTo(target)
+                throw IllegalStateException("Could not activate the new Java " + major + " runtime; previous runtime was restored")
+            }
+            displaced.deleteRecursively()
         } finally {
             staging.deleteRecursively()
+            archive.delete()
         }
-        archive.delete()
-        if (!java.exists()) throw IllegalStateException("Java $major runtime missing after install")
+
+        if (!java.isFile) throw IllegalStateException("Java " + major + " " + arch + " runtime is missing after extraction")
         java.setExecutable(true, true)
-        progress("Java $major runtime installed")
+        verifyRuntime(context, java, major, progress)
+        progress("Java " + major + " " + arch + " runtime installed and passed its startup check")
     }
 }
