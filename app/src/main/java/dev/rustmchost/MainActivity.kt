@@ -2845,7 +2845,13 @@ class MainActivity : Activity() {
             installButton.setOnClickListener {
                 val major = selectedMajor()
                 val existingRuntime = RuntimeInstaller.runtimePath(this, major)
-                val forceReinstall = existingRuntime.isFile && existingRuntime.canExecute()
+                val canDownload = RuntimeInstaller.isDownloadableOn(this, major)
+                val forceReinstall = existingRuntime.isFile && existingRuntime.canExecute() && canDownload
+                if (existingRuntime.isFile && existingRuntime.canExecute() && !canDownload) {
+                    runtimeStatus.text = JavaRuntimeSupport.unavailablePackageMessage(major, architecture) +
+                        "\nThis runtime is manual-only and cannot be repaired from HostCraft downloads. Use 'Select installed' to validate it."
+                    return@setOnClickListener
+                }
                 if (forceReinstall) {
                     AlertDialog.Builder(this)
                         .setTitle("Reinstall Java $major?")
@@ -2925,8 +2931,13 @@ class MainActivity : Activity() {
             console.text = JavaRuntimeSupport.unavailablePackageMessage(requiredJava, RuntimeInstaller.runtimeArch(this))
             return
         }
-        if (!RuntimeInstaller.runtimePath(this, javaMajor).let { it.isFile && it.canExecute() }) {
-            console.text = "Java $javaMajor runtime is missing or not executable. Open Java runtimes and install or repair it first."
+        val selectedJavaFile = RuntimeInstaller.runtimePath(this, javaMajor)
+        if (!selectedJavaFile.isFile || !selectedJavaFile.canExecute()) {
+            console.text = if (!RuntimeInstaller.isDownloadableOn(this, javaMajor)) {
+                JavaRuntimeSupport.unavailablePackageMessage(javaMajor, RuntimeInstaller.runtimeArch(this))
+            } else {
+                "Java $javaMajor runtime is missing or not executable. Open Java runtimes and install or repair it first."
+            }
             return
         }
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
