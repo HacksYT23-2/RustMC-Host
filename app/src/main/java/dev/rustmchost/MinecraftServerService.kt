@@ -240,6 +240,9 @@ class MinecraftServerService : Service() {
                     marker.writeText("pid=" + (processId(child) ?: 0L) + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
                     Thread.sleep(10000)
                     if (session.process?.isAlive != true) break
+                    ScheduledServerTasks.drainPending(this, session.profileId) { command ->
+                        sendCommand(session, command)
+                    }
                     ticks++
                     if (ticks % 3 == 0) {
                         sendCommand(session, "list")
