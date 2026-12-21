@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private var baseline = 0
     private var versionPickerDialog: AlertDialog? = null
     private var exportPendingFile: File? = null
+    private var pendingImportDirectory: File? = null
+    private var fileManagerDialog: AlertDialog? = null
     private var commandHistory = mutableListOf<String>()
     private var commandHistoryIndex = -1
     private val poller = object : Runnable {
@@ -828,36 +830,251 @@ class MainActivity : Activity() {
     }
 
     private fun openServerDirectory(directory: File) {
-        val current = directory.canonicalFile
+        val current = try { directory.canonicalFile } catch (e: Exception) {
+            console.text = "Could not open folder: " + e.message
+            return
+        }
         if (!isInsideServerDirectory(current) || !current.isDirectory) {
             console.text = "That path is outside the active server directory."
             return
         }
-        val entries = current.listFiles()?.filterNot { it.name.startsWith(".restore-staging-") }
-            ?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() }) ?: emptyList()
-        val labels = mutableListOf<String>()
-        if (current != serverDir.canonicalFile) labels.add("⬅  ..")
-        entries.forEach { item ->
-            labels.add((if (item.isDirectory) "📁  " else "📄  ") + item.name +
-                if (item.isDirectory) "/" else "  ·  " + android.text.format.Formatter.formatFileSize(this, item.length()))
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val root = serverDir.canonicalFile
+        val relative = current.relativeTo(root).path.let { if (it.isBlank() || it == ".") "/" else "/$it" }
+        val visibleEntries = mutableListOf<File>()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(12))
         }
-        AlertDialog.Builder(this)
-            .setTitle("Server files · " + current.relativeTo(serverDir.canonicalFile).path.let { if (it.isBlank() || it == ".") "/" else it })
-            .setItems(labels.toTypedArray()) { _, which ->
-                if (current != serverDir.canonicalFile && which == 0) {
-                    openServerDirectory(current.parentFile ?: serverDir)
-                } else {
-                    val index = if (current == serverDir.canonicalFile) which else which - 1
-                    val selected = entries.getOrNull(index) ?: return@setItems
-                    if (selected.isDirectory) openServerDirectory(selected) else showServerFileActions(selected)
+        val location = TextView(this).apply {
+            text = activeProfileId + "  ·  " + relative
+            textSize = 12f
+            setTextColor(Color.rgb(203, 211, 225))
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(31, 38, 52))
+                cornerRadius = dp(13).toFloat()
+            }
+        }
+        val summary = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.rgb(150, 163, 182))
+            setPadding(dp(2), dp(8), dp(2), dp(5))
+        }
+        val search = EditText(this).apply {
+            hint = "Search this folder"
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(127, 139, 157))
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(23, 28, 39))
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), Color.rgb(48, 58, 75))
+            }
+        }
+        val list = android.widget.ListView(this).apply {
+            dividerHeight = dp(1)
+            isFastScrollEnabled = true
+            setBackgroundColor(Color.rgb(18, 22, 31))
+        }
+        val adapter = object : ArrayAdapter<File>(this, android.R.layout.simple_list_item_2, visibleEntries) {
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+                val row = super.getView(position, convertView, parent)
+                val item = getItem(position) ?: return row
+                val title = row.findViewById<TextView>(android.R.id.text1)
+                val detail = row.findViewById<TextView>(android.R.id.text2)
+                title.text = (if (item.isDirectory) "📁  " else "📄  ") + item.name + if (item.isDirectory) "/" else ""
+                title.setTextColor(Color.WHITE)
+                title.textSize = 14f
+                detail.text = if (item.isDirectory) "Folder" else
+                    android.text.format.Formatter.formatFileSize(this@MainActivity, item.length()) +
+                        "  ·  " + (item.extension.uppercase().ifBlank { "FILE" })
+                detail.setTextColor(Color.rgb(145, 158, 178))
+                detail.textSize = 11f
+                row.setPadding(dp(5), dp(5), dp(5), dp(5))
+                return row
+            }
+        }
+        list.adapter = adapter
+
+        fun refreshEntries(query: String = search.text.toString()) {
+            val all = current.listFiles()
+                ?.filterNot { it.name.startsWith(".restore-staging-") || it.name.endsWith(".part") || it.name.startsWith(".importing-") }
+                ?.filter { isInsideServerDirectory(it) }
+                ?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
+                ?: emptyList()
+            val filtered = all.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            visibleEntries.clear()
+            visibleEntries.addAll(filtered)
+            adapter.notifyDataSetChanged()
+            summary.text = if (query.isBlank()) {
+                all.size.toString() + " items  ·  " +
+                    all.count { it.isDirectory } + " folders  ·  " +
+                    all.count { it.isFile } + " files"
+            } else {
+                filtered.size.toString() + " matches  ·  " + all.size + " items in this folder"
+            }
+        }
+
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshEntries(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+        }
+        fun fileButton(label: String, action: () -> Unit): Button =
+            Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setOnClickListener { action() }
+            }
+        actionRow.addView(fileButton("Up") {
+            fileManagerDialog?.dismiss()
+            if (current != root) openServerDirectory(current.parentFile ?: root)
+        }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        actionRow.addView(fileButton("Import") {
+            pendingImportDirectory = current
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }, 14)
+        }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        actionRow.addView(fileButton("New") { showCreateFileMenu(current) },
+            LinearLayout.LayoutParams(0, dp(46), 1f))
+        actionRow.addView(fileButton("Refresh") { refreshEntries("") },
+            LinearLayout.LayoutParams(0, dp(46), 1f))
+
+        content.addView(location, LinearLayout.LayoutParams(-1, -2))
+        content.addView(summary)
+        content.addView(search, LinearLayout.LayoutParams(-1, dp(48)))
+        content.addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(7)
+            bottomMargin = dp(6)
+        })
+        content.addView(actionRow, LinearLayout.LayoutParams(-1, -2))
+        refreshEntries("")
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("File manager")
+            .setView(content)
+            .setNegativeButton("Done", null)
+            .create()
+        fileManagerDialog = dialog
+        list.setOnItemClickListener { _, _, position, _ ->
+            val selected = visibleEntries.getOrNull(position) ?: return@setOnItemClickListener
+            if (selected.isDirectory) {
+                dialog.dismiss()
+                openServerDirectory(selected)
+            } else {
+                showServerFileActions(selected)
+            }
+        }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            val selected = visibleEntries.getOrNull(position) ?: return@setOnItemLongClickListener true
+            if (selected.isDirectory) showServerDirectoryActions(selected) else showServerFileActions(selected)
+            true
+        }
+        dialog.setOnDismissListener {
+            if (fileManagerDialog === dialog) fileManagerDialog = null
+        }
+        dialog.setOnShowListener {
+            dialog.window?.setLayout(
+                (resources.displayMetrics.widthPixels * 0.96f).toInt(),
+                (resources.displayMetrics.heightPixels * 0.86f).toInt()
+            )
+        }
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.96f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.86f).toInt()
+        )
+    }
+
+    private fun showServerDirectoryActions(directory: File) {
+        if (!isInsideServerDirectory(directory) || !directory.isDirectory || directory == serverDir.canonicalFile) return
+        AlertDialog.Builder(this).setTitle(directory.name)
+            .setItems(arrayOf("Open folder", "Rename", "Delete")) { _, which ->
+                when (which) {
+                    0 -> {
+                        fileManagerDialog?.dismiss()
+                        openServerDirectory(directory)
+                    }
+                    1 -> renameServerFile(directory)
+                    2 -> deleteServerFile(directory)
+                }
+            }.show()
+    }
+
+    private fun importServerFileFromDevice(directory: File, uri: android.net.Uri) {
+        if (!isInsideServerDirectory(directory) || !directory.isDirectory) {
+            console.text = "Import destination is no longer available."
+            return
+        }
+        if (!ensureWorldServerStopped()) return
+        val displayName = try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (_: Exception) { null }
+        val rawName = displayName ?: uri.lastPathSegment?.substringAfterLast('/') ?: "imported-file"
+        val name = File(rawName).name.trim()
+        if (name.isBlank() || name == "." || name == ".." || name.contains("/") || name.contains("\\")) {
+            console.text = "The selected file has an invalid name."
+            return
+        }
+        val destination = File(directory, name)
+        if (destination.exists() || !isInsideServerDirectory(destination)) {
+            console.text = "A file named " + name + " already exists here. Rename or move the existing file first."
+            openServerDirectory(directory)
+            return
+        }
+        val temporary = File(directory, ".importing-" + System.currentTimeMillis() + "-" + name)
+        status.text = "● IMPORTING FILE"
+        Thread {
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(temporary).use { output ->
+                        val buffer = ByteArray(128 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 2L * 1024L * 1024L * 1024L) {
+                                throw IllegalStateException("Imported files are limited to 2 GB")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                } ?: throw IllegalStateException("Could not open the selected device file")
+                if (temporary.length() == 0L) throw IllegalStateException("The selected file is empty")
+                if (!temporary.renameTo(destination)) throw IllegalStateException("Could not place the imported file in the server folder")
+                runOnUiThread {
+                    status.text = "● FILE IMPORTED"
+                    console.text = "Imported " + destination.name + " into " + directory.relativeTo(serverDir).path
+                    openServerDirectory(directory)
+                }
+            } catch (e: Exception) {
+                temporary.delete()
+                runOnUiThread {
+                    status.text = "● FILE IMPORT FAILED"
+                    console.text = "File import error: " + e.message
+                    openServerDirectory(directory)
                 }
             }
-            .setNegativeButton("Refresh") { _, _ -> openServerDirectory(current) }
-            .setNeutralButton("Create") { _, _ -> showCreateFileMenu(current) }
-            .setPositiveButton(if (current == serverDir.canonicalFile) "Done" else "Up") { _, _ ->
-                if (current != serverDir.canonicalFile) openServerDirectory(current.parentFile ?: serverDir)
-            }
-            .show()
+        }.start()
     }
 
     private fun showCreateFileMenu(directory: File) {
