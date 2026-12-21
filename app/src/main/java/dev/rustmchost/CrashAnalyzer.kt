@@ -67,7 +67,7 @@ object CrashAnalyzer {
             "Delete or replace the affected download from its trusted source. Keep a backup before replacing server files."
         ),
         Rule(
-            Regex("You need to agree to the EULA|eula\.txt.*(false|true)", RegexOption.IGNORE_CASE),
+            Regex("You need to agree to the EULA|eula\\.txt.*(false|true)", RegexOption.IGNORE_CASE),
             "Minecraft EULA not accepted", "LOW",
             "The server stopped because its EULA acceptance requirement was not met.",
             "Review the Minecraft EULA and explicitly accept it in RustMC Host settings before starting the server."
@@ -79,7 +79,7 @@ object CrashAnalyzer {
             "Check the app-private file location, executable permissions and available storage. Reinstall a damaged runtime if needed."
         ),
         Rule(
-            Regex("InvalidPluginException|Unsupported API version|Could not load .*\.jar", RegexOption.IGNORE_CASE),
+            Regex("InvalidPluginException|Unsupported API version|Could not load  .*\\.jar", RegexOption.IGNORE_CASE),
             "Plugin compatibility problem", "MEDIUM",
             "A plugin may target a different server API or Minecraft version.",
             "Check the plugin's supported server software and game version, then update or temporarily remove that plugin."
