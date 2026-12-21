@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -40,7 +41,7 @@ object NetworkDiagnostics {
         val publicIp = fetchPublicIp()
         val hasSharedAddress = local.any { isCarrierGradeNat(it) }
         val hasPrivateAddress = local.any { isPrivateAddress(it) }
-        val hasPublicAddress = local.any { it.hostAddress?.contains(':') == true || isPublicIpv4(it) }
+        val hasPublicAddress = local.any { isPublicIpv4(it) || isPublicIpv6(it) }
 
         val nat = when {
             hasSharedAddress ->
@@ -144,6 +145,14 @@ object NetworkDiagnostics {
     private fun isPublicIpv4(address: InetAddress): Boolean =
         address is Inet4Address && !address.isSiteLocalAddress &&
             !address.isLoopbackAddress && !address.isLinkLocalAddress
+
+    private fun isPublicIpv6(address: InetAddress): Boolean {
+        if (address !is Inet6Address) return false
+        val first = address.address[0].toInt() and 0xff
+        val isUniqueLocal = (first and 0xfe) == 0xfc
+        return !isUniqueLocal && !address.isSiteLocalAddress &&
+            !address.isLoopbackAddress && !address.isLinkLocalAddress
+    }
 }
 
 internal fun MainActivity.showNetworkDiagnostics() {
