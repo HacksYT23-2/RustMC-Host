@@ -74,18 +74,27 @@ class CloudBackupWorker(context: Context, params: WorkerParameters) : Worker(con
                 found
             } ?: false
             if (alreadyExists) return Result.success()
-            val destination = DocumentsContract.createDocument(
-                resolver, parent, "application/zip", archive.name
-            ) ?: throw IllegalStateException("Cloud document provider refused to create the backup file")
-            resolver.openOutputStream(destination, "w")?.use { output ->
-                archive.inputStream().use { input -> input.copyTo(output) }
-            } ?: throw IllegalStateException("Could not open the cloud backup destination")
-            Result.success(
-                Data.Builder()
-                    .putString("backupName", archive.name)
-                    .putLong("backupBytes", archive.length())
-                    .build()
-            )
+            val temporaryName = archive.name + ".uploading"
+            val temporaryDocument = DocumentsContract.createDocument(
+                resolver, parent, "application/octet-stream", temporaryName
+            ) ?: throw IllegalStateException("Cloud document provider refused to create a temporary upload")
+            try {
+                resolver.openOutputStream(temporaryDocument, "w")?.use { output ->
+                    archive.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Could not open the cloud backup destination")
+                val finalized = DocumentsContract.renameDocument(resolver, temporaryDocument, archive.name)
+                    ?: throw IllegalStateException("The selected cloud provider could not safely finalize the uploaded backup")
+                Result.success(
+                    Data.Builder()
+                        .putString("backupName", archive.name)
+                        .putLong("backupBytes", archive.length())
+                        .putString("cloudUri", finalized.toString())
+                        .build()
+                )
+            } catch (e: Exception) {
+                try { DocumentsContract.deleteDocument(resolver, temporaryDocument) } catch (_: Exception) { }
+                throw e
+            }
         } catch (_: SecurityException) {
             Result.failure()
         } catch (_: Exception) {
