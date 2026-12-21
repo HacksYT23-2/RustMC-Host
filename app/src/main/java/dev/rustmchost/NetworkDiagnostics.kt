@@ -72,9 +72,7 @@ object NetworkDiagnostics {
 
         return NetworkDiagnosticReport(
             transport = transport,
-            localAddresses = local.mapNotNull { address ->
-                address.hostAddress?.let { address.hostName + " " + it }
-            },
+            localAddresses = local.mapNotNull { address -> address.hostAddress },
             publicAddress = publicIp,
             natSummary = nat,
             portSummary = portSummary,
@@ -140,7 +138,11 @@ object NetworkDiagnostics {
         return first == 100 && second in 64..127
     }
 
-    private fun isPrivateAddress(address: InetAddress): Boolean = address.isSiteLocalAddress
+    private fun isPrivateAddress(address: InetAddress): Boolean {
+        if (address.isSiteLocalAddress) return true
+        val bytes = (address as? Inet6Address)?.address ?: return false
+        return (bytes[0].toInt() and 0xfe) == 0xfc
+    }
 
     private fun isPublicIpv4(address: InetAddress): Boolean =
         address is Inet4Address && !address.isSiteLocalAddress &&
