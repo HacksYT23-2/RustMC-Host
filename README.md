@@ -59,6 +59,9 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - Live performance monitor shows device RAM/load trends, device load average, app PSS, active profile/world storage and battery temperature. The service publishes each running server PID; where Android permits `/proc` reads, the panel also samples that Java child process RSS and CPU share. Restricted `/proc` values are reported as unavailable.
 - Network diagnostics display the active transport, local addresses, the outbound public IP, NAT hints and whether the configured port can be bound locally when the server is stopped. This is not an external Minecraft connectivity test; UPnP forwarding is not configured automatically.
 - Crash Analyzer ranks common memory, port, Java mismatch, native linker, Mixin, mod-loading, missing dependency, archive corruption, EULA and filesystem failure signatures, with evidence and suggested next steps. Findings are heuristic, not a guaranteed root-cause diagnosis.
+- Player Activity scans the recent server log for join/leave events and shows each player's most recent event and counts within the scanned log window. Online counts are only estimated while the server is running; this is not UUID-based identity or exact playtime tracking.
+- Performance Advisor evaluates available device RAM, configured Xms/Xmx, view/simulation distance, CPU core count and battery temperature, then suggests configuration changes. It never changes settings automatically.
+- Server process launches, unexpected exits and start failures are written to a per-profile event log and shown as Android notifications when notification permission is available.
 
 ## Scheduled server tasks
 
@@ -67,6 +70,7 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 - A task is queued only when its server is already running. RustMC Host never starts a stopped server just to execute a scheduled command.
 - Queued commands are delivered by the server service on its next monitor cycle. Task history is written to a per-profile log.
 - Commands run with the Minecraft server console's permissions. Only schedule commands you trust.
+- Server lifecycle and crash events are recorded in the profile event history; Android notifications are best-effort and may be hidden when notification permission is denied.
 
 ## Profile migration and cloud backups
 
