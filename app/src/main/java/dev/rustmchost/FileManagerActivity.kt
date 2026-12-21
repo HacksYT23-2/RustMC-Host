@@ -303,8 +303,15 @@ class FileManagerActivity : Activity() {
         val target = current
         val move = clipboardIsMove
         run(if (move) "Moved" else "Copied") {
-            sources.forEach { if (move) ops.moveInto(it, target) else ops.copyInto(it, target) }
-            if (move) runOnUiThread { clipboard = emptyList() }
+            sources.forEach { source ->
+                if (move) {
+                    ops.moveInto(source, target)
+                    // Drop each moved item, so a retry after a failure carries on with the rest.
+                    runOnUiThread { clipboard = clipboard - source }
+                } else {
+                    ops.copyInto(source, target)
+                }
+            }
         }
     }
 

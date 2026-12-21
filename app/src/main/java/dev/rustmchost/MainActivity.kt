@@ -362,7 +362,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
-    override fun onResume() { super.onResume(); if (watching) handler.postDelayed(poller, 500) }
+    override fun onResume() { super.onResume(); refreshProfile(); if (watching) handler.postDelayed(poller, 500) }
 
     internal fun sendCommandToService(command: String) {
         if (command.isBlank() || command.length > 256 || command.contains('\n') || command.contains('\r')) return

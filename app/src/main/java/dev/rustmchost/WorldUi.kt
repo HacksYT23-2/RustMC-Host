@@ -276,3 +276,9 @@ internal fun MainActivity.importWorldUri(uri: android.net.Uri) {
         }
     }.start()
 }
+
+internal fun MainActivity.isInsideServerDirectory(file: File): Boolean {
+    val root = serverDir.canonicalFile
+    val candidate = file.canonicalFile
+    return candidate.path == root.path || candidate.path.startsWith(root.path + File.separator)
+}

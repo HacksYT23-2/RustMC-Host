@@ -1,5 +1,6 @@
 package dev.rustmchost
 
+import android.content.Context
 import android.app.AlertDialog
 import android.graphics.Color
 import android.widget.EditText
@@ -331,7 +332,7 @@ internal fun MainActivity.installModrinthModpack(selected: ModrinthClient.FileVe
 
             // Preserve pack server.properties overrides, changing only the selected world name.
             val properties = File(staging, "server.properties")
-            val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+            val profilePrefs = getSharedPreferences("profile_" + profileId, Context.MODE_PRIVATE)
             val levelName = profilePrefs.getString("levelName", "world") ?: "world"
             val propertyLines = if (properties.isFile) properties.readText().lines() else emptyList()
             properties.writeText(

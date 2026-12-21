@@ -1,5 +1,6 @@
 package dev.rustmchost
 
+import android.content.Context
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
@@ -14,7 +15,7 @@ internal fun MainActivity.manageProfiles() {
     val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toList()?.sorted() ?: listOf("default")
     val running = ids.count { profileRuntimeState(it) == "RUNNING" || profileRuntimeState(it) == "RESTARTING" }
     val labels = ids.map { id ->
-        val profilePrefs = getSharedPreferences("profile_" + id, MODE_PRIVATE)
+        val profilePrefs = getSharedPreferences("profile_" + id, Context.MODE_PRIVATE)
         val profileName = profilePrefs.getString("name", id) ?: id
         val profileVersion = profilePrefs.getString("version", "unknown") ?: "unknown"
         val profilePort = profilePrefs.getString("port", "25565") ?: "25565"
@@ -41,7 +42,7 @@ internal fun MainActivity.manageProfiles() {
 }
 
 internal fun MainActivity.showProfileActions(profileId: String) {
-    val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+    val profilePrefs = getSharedPreferences("profile_" + profileId, Context.MODE_PRIVATE)
     val profileName = profilePrefs.getString("name", profileId) ?: profileId
     val state = profileRuntimeState(profileId)
     val options = arrayOf("Switch dashboard to this profile", "Start this server", "Stop this server", "View server log")
@@ -69,7 +70,7 @@ internal fun MainActivity.showProfileActions(profileId: String) {
 
 internal fun MainActivity.startServerForProfile(profileId: String) {
     if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) return
-    val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+    val profilePrefs = getSharedPreferences("profile_" + profileId, Context.MODE_PRIVATE)
     val base = File(filesDir, "servers/" + profileId).apply { mkdirs() }
     val software = profilePrefs.getString("software", "CUSTOM") ?: "CUSTOM"
     val forgeId = profilePrefs.getString("forgeId", "") ?: ""
@@ -171,7 +172,7 @@ internal fun MainActivity.cloneActiveProfile() {
                             item.inputStream().use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
                         }
                     }
-                    val newPrefs = getSharedPreferences("profile_" + id, MODE_PRIVATE)
+                    val newPrefs = getSharedPreferences("profile_" + id, Context.MODE_PRIVATE)
                     val editor = newPrefs.edit()
                     prefs.all.forEach { (key, value) ->
                         when (value) {
@@ -260,7 +261,7 @@ internal fun MainActivity.createProfile() {
             }
             val recommendedJava = recommendedJavaMajor(versionText) ?: 21
             val profileJava = if (template == "FORGE" && versionText == "1.20.1") 17 else recommendedJava
-            getSharedPreferences("profile_" + id, MODE_PRIVATE).edit()
+            getSharedPreferences("profile_" + id, Context.MODE_PRIVATE).edit()
                 .putString("name", input.text.toString().trim())
                 .putString("version", versionText)
                 .putString("software", template)

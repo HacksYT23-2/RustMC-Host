@@ -1,5 +1,6 @@
 package dev.rustmchost
 
+import android.content.Context
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
@@ -125,7 +126,7 @@ internal fun MainActivity.showPerformanceMonitor() {
         }
     }
     fun update() {
-        val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val memory = android.app.ActivityManager.MemoryInfo()
         manager.getMemoryInfo(memory)
         val appMemory = try {
@@ -202,7 +203,7 @@ internal fun MainActivity.showPerformanceMonitor() {
 
 internal fun MainActivity.showDiagnostics() {
     val memory = android.app.ActivityManager.MemoryInfo()
-    (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
+    (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
     val stat = android.os.StatFs(filesDir.absolutePath)
     val totalStorage = stat.totalBytes
     val freeStorage = stat.availableBytes
