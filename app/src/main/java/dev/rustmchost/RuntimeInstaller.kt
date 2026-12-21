@@ -17,7 +17,7 @@ import org.json.JSONObject
 object RuntimeInstaller {
     private const val HOSTCRAFT_API =
         "https://api.github.com/repos/Project-crafting/openjdk-android-hostcraft/releases/latest"
-    private const val USER_AGENT = "HacksYT23/RustMC-Host/0.4.0 (https://github.com/HacksYT23-2/RustMC-Host)"
+    private const val USER_AGENT = "HacksYT23/RustMC-Host/0.5.0 (https://github.com/HacksYT23-2/RustMC-Host)"
     private const val CONNECT_TIMEOUT_MS = 30000
     private const val DOWNLOAD_TIMEOUT_MS = 600000
     private const val MAX_RELEASE_CACHE_AGE_MS = 12L * 60L * 60L * 1000L
