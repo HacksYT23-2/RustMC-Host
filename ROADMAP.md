@@ -6,7 +6,7 @@ This roadmap separates features that already exist in the app, features being ad
 
 ### Implemented in the current branch, pending CI validation
 
-- **Scheduled console tasks:** per-profile recurring commands at 1, 2, 4, 6, 12 or 24 hour intervals. WorkManager may defer them; commands are only queued while the selected server is already running.
+- **Scheduled console tasks:** per-profile recurring commands at 1, 2, 4, 6, 12 or 24 hour intervals, including a special graceful save/stop/relaunch action. WorkManager may defer them; commands are only queued while the selected server is already running.
 - **Crash Analyzer:** ranked log signatures for memory exhaustion, port conflicts, Java mismatch, native linker failures, mod/mixin problems, missing dependencies, corrupt archives, EULA and filesystem errors.
 - **Modrinth update manager:** track installed Modrinth mods/plugins, query compatible releases, verify download size and SHA-1 where provided, replace files only while stopped, and preserve prior versions for rollback.
 - **Network diagnostics:** show transport, local addresses, outbound public IP, NAT hints and local port binding. This is not an external reachability test and does not configure UPnP.
