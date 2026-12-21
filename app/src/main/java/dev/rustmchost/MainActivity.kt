@@ -282,10 +282,12 @@ class MainActivity : Activity() {
             setTextIsSelectable(true)
             setLineSpacing(dp(3).toFloat(), 1f)
         }
-        consoleCard.addView(ScrollView(this).apply {
+        val consoleScroll = ScrollView(this).apply {
             isFillViewport = false
+            setSmoothScrollingEnabled(true)
             addView(console)
-        }, LinearLayout.LayoutParams(-1, dp(210)))
+        }
+        consoleCard.addView(consoleScroll, LinearLayout.LayoutParams(-1, dp(260)))
         page.addView(consoleCard)
 
         commandInput = EditText(this).apply {
@@ -2873,7 +2875,14 @@ class MainActivity : Activity() {
 
     private fun refreshLog() {
         val file = File(serverDir, "server.log")
-        console.text = if (file.exists()) file.readText().takeLast(18000) else "No server.log yet."
+        val text = if (file.exists()) file.readText().takeLast(50000) else "No server.log yet."
+        if (console.text.toString() != text) {
+            console.text = text
+            console.post {
+                val parent = console.parent
+                if (parent is ScrollView) parent.fullScroll(android.view.View.FOCUS_DOWN)
+            }
+        }
     }
 
     private fun refreshProfile() {
