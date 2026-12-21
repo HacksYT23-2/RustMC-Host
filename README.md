@@ -82,13 +82,15 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 
 ## Java runtimes
 
-- Select Java 8, 17, 21, 22, or 25 per profile.
-- Get a Java recommendation based on the Minecraft version, with a manual override.
+- Select Java 8, 17, 21, 22 or 25 per profile. The runtime manager shows which packages are actually published for the device ABI instead of advertising unavailable downloads.
+- The current HostCraft Android catalog publishes Java 8, 17 and 21 for ARM32, ARM64, x86 and x86_64. Java 25 is published for ARM32, ARM64 and x86_64; there is no Java 25 x86 package. Java 22 is manual-only because no Java 22 package is published by HostCraft.
+- Runtime paths are ABI-specific: `files/runtime/java-<major>-<abi>-openjdk/bin/java`. The legacy ARM64 `java-<major>-openjdk/bin/java` path is still detected for existing profiles.
+- Java 8 uses an architecture-specific native-library layout (`lib/<abi>/server`); modern runtimes use `lib/server`. The app adds both layouts to `LD_LIBRARY_PATH` when checking a runtime, launching a Minecraft process, or running the Forge installer.
+- Every downloaded runtime is checked against HostCraft's published SHA-256, extracted into staging, launched with `java -version`, and checked against the requested major before it is selected. An unsuccessful replacement restores the previous runtime.
+- Existing/manual runtimes are also version-checked before selection and server launch. Minecraft's minimum Java requirement is checked at installation and startup, including background/multi-profile starts.
+- Release guidance: Java 8 for common Minecraft 1.12–1.16.5 versions; Java 17 for 1.17–1.20.4; Java 21 for 1.20.5–1.21.x; Java 25 for 26.1 and newer. Minecraft 1.17's minimum is Java 16, so the bundled Java 17 is the supported recommendation. Official requirements can differ for snapshots, modpacks, Forge builds and third-party forks; version metadata/manual override remain available.
+- Java 22 and unsupported Java 25 x86 profiles can only run if a compatible runtime is supplied manually. The app reports the missing package rather than silently trying another Java major.
 - Apply low-memory, balanced and performance JVM presets, then adjust heap sizes and flags manually.
-- The installer selects ARM64, ARM32, x86, or x86_64 assets based on Android's reported ABI.
-- HostCraft Android OpenJDK archives are downloaded on demand for Java 8, 17, 21, and 25 where a matching architecture asset exists.
-- Java 22 currently requires a compatible runtime supplied manually under the app-private `files/runtime/java-22-<abi>-openjdk/` directory. On ARM64, the legacy `java-22-openjdk` path is also recognized.
-- Java recommendations are version-based guidance, not a proof of compatibility for every modpack, Forge build or third-party server fork. The selected Java version remains manually overridable.
 
 ## Profile templates and console workflow
 
