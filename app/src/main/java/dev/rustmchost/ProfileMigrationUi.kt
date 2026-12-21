@@ -74,6 +74,15 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
             }
             val selectedSoftware = softwareOptions[software.selectedItemPosition]
             val selectedJava = javaOptions[java.selectedItemPosition]
+            val reservedPorts = ids.mapNotNull { existingId ->
+                getSharedPreferences("profile_$existingId", MODE_PRIVATE)
+                    .getString("port", null)?.toIntOrNull()
+            }.toSet()
+            val selectedPort = (25565..65535).firstOrNull { it !in reservedPorts }
+            if (selectedPort == null) {
+                console.text = "No unused Minecraft port is available for the imported profile."
+                return@setPositiveButton
+            }
             status.text = "● IMPORTING PROFILE"
             Thread {
                 try {
@@ -89,7 +98,7 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
                         .putString("heap", "2G")
                         .putString("xms", "512M")
                         .putString("jvmFlags", "-XX:+UseG1GC")
-                        .putString("port", "25565")
+                        .putString("port", selectedPort.toString())
                         .putBoolean("eula", false)
                         .putBoolean("autoBackup", false)
                         .putBoolean("autoCloudBackup", false)
@@ -99,7 +108,7 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
                         profileRegistry.edit().putStringSet("ids", ids).putString("active", id).apply()
                         activeProfileId = id
                         status.text = "● PROFILE MIGRATED"
-                        console.text = "Imported " + backup.name + " as profile " + id + ". Review Settings, Java and the EULA before starting."
+                        console.text = "Imported " + backup.name + " as profile " + id + " on port " + selectedPort + ". Review Settings, Java and the EULA before starting."
                         recreate()
                     }
                 } catch (e: Exception) {
