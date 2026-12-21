@@ -64,8 +64,8 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
             val id = displayName.lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(32)
             val mcVersion = gameVersion.text.toString().trim()
             val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toMutableSet() ?: mutableSetOf("default")
-            if (id.isBlank() || ids.contains(id)) {
-                console.text = "Choose a valid profile name that is not already used."
+            if (id.isBlank() || ids.contains(id) || File(filesDir, "servers/$id").exists()) {
+                console.text = "Choose a valid profile name that is not already used and has no existing server data."
                 return@setPositiveButton
             }
             if (!mcVersion.matches(Regex("[0-9A-Za-z._-]{1,32}"))) {
