@@ -226,6 +226,16 @@ class MainActivity : Activity() {
         profileCard.addView(metrics, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         page.addView(profileCard, LinearLayout.LayoutParams(-1, -2))
 
+        page.addView(section("App updates"))
+        val updateCard = card()
+        updateCard.addView(label("Installed version: " + BuildConfig.VERSION_NAME, 12f, softText))
+        updateCard.addView(label("Check GitHub Releases for a newer RustMC Host build.", 12f, softText).apply {
+            setPadding(0, dp(8), 0, dp(8))
+        })
+        updateCard.addView(actionButton("Check for updates", Color.rgb(65, 37, 47)) { checkForAppUpdate() },
+            LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        page.addView(updateCard, LinearLayout.LayoutParams(-1, -2))
+        
         page.addView(section("Server controls"))
         val profileRow = row()
         addPair(profileRow,
@@ -328,6 +338,42 @@ class MainActivity : Activity() {
             profileRuntimeState(activeProfileId) !in listOf("RUNNING", "RESTARTING")) {
             handler.postDelayed({ startServer() }, 1200)
         }
+    }
+
+
+    private fun checkForAppUpdate() {
+        AlertDialog.Builder(this).setTitle("App updates")
+            .setMessage("Checking GitHub Releases…").setPositiveButton("Close", null).show()
+        Thread {
+            try {
+                val url = java.net.URL("https://api.github.com/repos/HacksYT23-2/RustMC-Host/releases/latest")
+                val connection = url.openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                connection.disconnect()
+                val json = org.json.JSONObject(body)
+                val tag = json.optString("tag_name", "").removePrefix("v")
+                val notes = json.optString("body", "No release notes provided.").take(1200)
+                val htmlUrl = json.optString("html_url", "https://github.com/HacksYT23-2/RustMC-Host/releases")
+                val current = BuildConfig.VERSION_NAME.removeSuffix("-beta.1")
+                val newer = tag.isNotBlank() && tag != BuildConfig.VERSION_NAME && tag != current
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle(if (newer) "Update available: $tag" else "RustMC Host is up to date")
+                        .setMessage(if (newer) "Installed: ${BuildConfig.VERSION_NAME}\nLatest: $tag\n\n$notes" else "Installed version: ${BuildConfig.VERSION_NAME}\nLatest release: $tag\n\n$notes")
+                        .setPositiveButton(if (newer) "View update" else "Open releases") { _, _ ->
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(htmlUrl)))
+                        }.setNegativeButton("Close", null).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle("Update check failed")
+                        .setMessage("Couldn't reach GitHub Releases. Check your internet connection and try again.\n\n${e.message}")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
+        }.start()
     }
 
     private fun profileRuntimeState(profileId: String): String {
