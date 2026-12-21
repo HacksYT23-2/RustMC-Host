@@ -8,6 +8,15 @@
 - Add per-profile scheduled task history and server lifecycle event history.
 - Add Android notifications for server launch/failure/exit and successful backup operations.
 
+### Java runtime compatibility
+- Audit the HostCraft Android runtime package matrix for ARM32, ARM64, x86 and x86_64.
+- Fix Java 8 native-library lookup by including the architecture-specific `lib/<abi>/server` and JLI directories in runtime checks, server launches and Forge installation.
+- Show only downloadable Java versions for the current ABI, while retaining selected/manual-only versions as explicit manual choices.
+- Correct Minecraft Java recommendations for 1.17–1.21.x and 26.1+; prevent profiles from starting with a Java major below the detected requirement.
+- Automatically install/verify a compatible Java runtime while installing server software and Modrinth modpacks.
+- Verify installed Java executables with `java -version`, check the actual major, and restore the previous runtime if a replacement fails validation.
+- Add JVM compatibility matrix unit tests to the Android CI workflow.
+
 ### Diagnostics and performance
 - Add Crash Analyzer rules for Java memory exhaustion, port conflicts, Java compatibility, Mixin/mod loading, missing classes, native linker failures, corrupt archives, EULA and filesystem problems.
 - Add network diagnostics for local transport and addresses, outbound public IP, NAT hints and local port availability.
