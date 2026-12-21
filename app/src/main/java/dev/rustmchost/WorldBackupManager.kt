@@ -169,6 +169,12 @@ class ServerBackupWorker(context: Context, params: WorkerParameters) : Worker(co
         }
         return try {
             val backup = WorldBackupManager.createBackup(applicationContext, profileId)
+            RustMcEventNotifications.post(
+                applicationContext,
+                profileId,
+                "Daily backup completed",
+                "Saved ${backup.name} (${android.text.format.Formatter.formatFileSize(applicationContext, backup.length())})."
+            )
             Result.success(Data.Builder().putString("backupPath", backup.absolutePath).build())
         } catch (_: Exception) {
             Result.retry()
