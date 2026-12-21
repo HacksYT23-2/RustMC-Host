@@ -365,16 +365,7 @@ object ServerSoftwareInstaller {
                 val installLog = File(serverDirectory, "forge-install.log")
                 val processBuilder = ProcessBuilder(javaBinary.absolutePath, "-jar", installer.absolutePath, "--installServer")
                     .directory(serverDirectory).redirectErrorStream(true)
-                val runtimeHome = javaBinary.parentFile?.parentFile
-                    ?: throw IllegalStateException("Cannot determine selected Java runtime home")
-                val nativeLibraryDir = context.applicationInfo.nativeLibraryDir
-                val environment = processBuilder.environment()
-                environment["LD_LIBRARY_PATH"] = listOf(
-                    nativeLibraryDir,
-                    File(runtimeHome, "lib").absolutePath,
-                    File(runtimeHome, "lib/server").absolutePath,
-                    environment["LD_LIBRARY_PATH"]
-                ).filterNotNull().filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
+                RuntimeInstaller.configureProcessEnvironment(context, javaBinary, processBuilder)
                 val process = processBuilder.start()
                 installLog.outputStream().bufferedWriter().use { writer ->
                     process.inputStream.bufferedReader().forEachLine { line ->
