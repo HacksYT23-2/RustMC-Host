@@ -1036,8 +1036,17 @@ class MainActivity : Activity() {
         }
         if (!ensureWorldServerStopped()) return
         val displayName = try {
-            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val cursor = contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )
+            if (cursor == null) null else try {
                 if (cursor.moveToFirst()) cursor.getString(0) else null
+            } finally {
+                cursor.close()
             }
         } catch (_: Exception) { null }
         val rawName = displayName ?: uri.lastPathSegment?.substringAfterLast('/') ?: "imported-file"
