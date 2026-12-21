@@ -267,6 +267,7 @@ class MinecraftServerService : Service() {
 
     private fun stopSession(session: ServerSession) {
         session.stopRequested = true
+        postServerEvent(session.profileId, "Server stop requested", "RustMC Host requested a graceful server stop.")
         sendCommand(session, "stop")
         val running = session.process ?: return
         Thread {
