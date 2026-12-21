@@ -113,7 +113,7 @@ Downloads are performed at runtime and are not bundled into the APK. Software av
 
 ## Verification and limitations
 
-- GitHub Actions validates Android compilation and APK packaging only. It does not prove runtime downloads, server startup, server boot, cloud-provider compatibility, backup restoration on-device, or player connectivity.
+- GitHub Actions runs the Java compatibility unit-test matrix, validates Android compilation and APK packaging, and verifies the four packaged native C++ runtime ABIs. It does not launch each downloaded JRE on every device ABI or prove server startup, cloud-provider compatibility, backup restoration on-device, or player connectivity.
 - Runtime install, process launch, EULA acceptance, server boot, graceful stop, command input, and networking still require testing in Waydroid or on a physical Android device.
 - The server-software installer does not currently pin all upstream download checksums. Modrinth downloads verify expected size and SHA-1 when the provider supplies them.
 - Player and TPS metrics are parsed from console output. TPS is only available from server software that provides the `tps` command (currently requested for Paper and Purpur).
@@ -124,7 +124,7 @@ Downloads are performed at runtime and are not bundled into the APK. Software av
 
 ## Build
 
-Download `rustmc-host-debug-apk` from a successful GitHub Actions run. For local builds, install Android NDK `27.2.12479018` with SDK Manager, then run `gradle assembleDebug`. The build stages the NDK's ABI-matched `libc++_shared.so` into the APK and extracts it for child Java processes.
+Download `rustmc-host-debug-apk` from a successful GitHub Actions run. For local builds, install Android NDK `27.2.12479018` with SDK Manager, then run `gradle testDebugUnitTest assembleDebug`. The build stages the NDK's ABI-matched `libc++_shared.so` into the APK and extracts it for child Java processes.
 
 ## Layout
 
