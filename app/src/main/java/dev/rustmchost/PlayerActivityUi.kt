@@ -59,11 +59,13 @@ internal fun MainActivity.showPlayerActivityDashboard() {
             if (action == "joined") record.joins++ else record.leaves++
         }
         val sorted = records.values.sortedByDescending { it.lastLineIndex }
-        val online = sorted.filter { it.lastAction == "joined" }
+        val state = profileRuntimeState(this@showPlayerActivityDashboard, activeProfileId)
+        val serverRunning = state in listOf("RUNNING", "RESTARTING")
+        val online = if (serverRunning) sorted.filter { it.lastAction == "joined" } else emptyList()
         val report = buildString {
             append("PROFILE: ").append(activeProfileId).append("\n")
-            append("SERVER STATE: ").append(profileRuntimeState(this@showPlayerActivityDashboard, activeProfileId)).append("\n")
-            append("ESTIMATED ONLINE FROM RECENT LOG: ").append(online.size).append("\n")
+            append("SERVER STATE: ").append(state).append("\n")
+            append("ESTIMATED ONLINE FROM RECENT LOG: ").append(if (serverRunning) online.size.toString() else "server stopped").append("\n")
             append("PLAYERS WITH RECENT ACTIVITY: ").append(sorted.size).append("\n\n")
             if (sorted.isEmpty()) {
                 append("No recognizable player join/leave events were found in the last 1 MB of server.log.")
@@ -74,8 +76,8 @@ internal fun MainActivity.showPlayerActivityDashboard() {
                     append(player.name).append(" · ")
                     append(if (player.lastAction == "joined") "last joined" else "last left")
                     append(" · ").append(player.lastTime).append("\n")
-                    append("  Join events: ").append(player.joins)
-                        .append(" · Leave events: ").append(player.leaves).append("\n")
+                    append("  Recent joins: ").append(player.joins)
+                        .append(" · Recent leaves: ").append(player.leaves).append("\n")
                 }
             }
             append("\nThis is a best-effort estimate from console lines, not UUID-based history. A log file that was truncated or rotated can omit earlier sessions. Exact playtime is not calculated.")
