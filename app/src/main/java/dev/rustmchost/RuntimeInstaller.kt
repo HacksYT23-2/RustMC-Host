@@ -607,11 +607,10 @@ object RuntimeInstaller {
             if (hadPreviousRuntime && !target.renameTo(displaced)) {
                 throw IllegalStateException("Could not move the previous Java " + major + " runtime aside")
             }
-            if (!home.renameTo(target)) {
-                if (displaced.exists()) displaced.renameTo(target)
-                throw IllegalStateException("Could not activate the new Java " + major + " runtime; previous runtime was restored")
-            }
             try {
+                if (!home.renameTo(target)) {
+                    throw IllegalStateException("Could not activate the new Java " + major + " runtime")
+                }
                 if (!java.isFile) {
                     throw IllegalStateException("Java " + major + " " + arch + " runtime is missing after extraction")
                 }
