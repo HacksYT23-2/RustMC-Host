@@ -2287,7 +2287,8 @@ class MainActivity : Activity() {
     private fun installRuntime() {
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
-        val architecture = RuntimeInstaller.runtimeArch(this)
+        val deviceInfo = RuntimeInstaller.deviceInfo(this)
+        val architecture = deviceInfo.architecture
         val majors = RuntimeInstaller.supportedMajors
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2314,7 +2315,14 @@ class MainActivity : Activity() {
         }
         form.addView(architectureCard, LinearLayout.LayoutParams(-1, -2))
         form.addView(TextView(this).apply {
-            text = "Choose the Java version for this server profile. RustMC Host downloads the matching Android runtime for the detected CPU architecture."
+            text = "Android " + deviceInfo.androidRelease + " · API " + deviceInfo.androidApi +
+                "\\nSupported ABIs: " + deviceInfo.supportedAbis.joinToString()
+            textSize = 11f
+            setTextColor(Color.rgb(170, 180, 196))
+            setPadding(dp(2), dp(8), dp(2), 0)
+        })
+        form.addView(TextView(this).apply {
+            text = "Choose the Java version for this server profile. RustMC Host downloads the matching Android runtime for the detected CPU architecture and verifies its SHA-256 before extraction."
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(0, dp(12), 0, dp(12))
