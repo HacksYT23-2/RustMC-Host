@@ -20,33 +20,33 @@ import java.io.File
 import java.io.FileOutputStream
 
 class MainActivity : Activity() {
-    private lateinit var info: TextView
-    private lateinit var status: TextView
-    private lateinit var console: TextView
-    private lateinit var metrics: TextView
-    private lateinit var commandInput: EditText
-    private var heap = "2G"
-    private var port = "25565"
-    private var serverName = "RustMC Server"
-    private var version = "1.21.4"
-    private var javaMajor = 21
-    private var eula = false
-    private var activeProfileId = "default"
-    private val profileRegistry by lazy { getSharedPreferences("server_profiles", MODE_PRIVATE) }
-    private val prefs get() = getSharedPreferences("profile_$activeProfileId", MODE_PRIVATE)
+    internal lateinit var info: TextView
+    internal lateinit var status: TextView
+    internal lateinit var console: TextView
+    internal lateinit var metrics: TextView
+    internal lateinit var commandInput: EditText
+    internal var heap = "2G"
+    internal var port = "25565"
+    internal var serverName = "RustMC Server"
+    internal var version = "1.21.4"
+    internal var javaMajor = 21
+    internal var eula = false
+    internal var activeProfileId = "default"
+    internal val profileRegistry by lazy { getSharedPreferences("server_profiles", MODE_PRIVATE) }
+    internal val prefs get() = getSharedPreferences("profile_$activeProfileId", MODE_PRIVATE)
     // Each profile owns a separate JAR, world, properties, and console log.
-    private val serverDir get() = File(filesDir, "servers/$activeProfileId").apply { mkdirs() }
-    private val jar get() = File(serverDir, "server.jar")
-    private val handler = Handler(Looper.getMainLooper())
-    private var watching = false
-    private var baseline = 0
-    private var versionPickerDialog: AlertDialog? = null
-    private var exportPendingFile: File? = null
-    private var pendingImportDirectory: File? = null
-    private var fileManagerDialog: AlertDialog? = null
-    private var commandHistory = mutableListOf<String>()
-    private var commandHistoryIndex = -1
-    private val poller = object : Runnable {
+    internal val serverDir get() = File(filesDir, "servers/$activeProfileId").apply { mkdirs() }
+    internal val jar get() = File(serverDir, "server.jar")
+    internal val handler = Handler(Looper.getMainLooper())
+    internal var watching = false
+    internal var baseline = 0
+    internal var versionPickerDialog: AlertDialog? = null
+    internal var exportPendingFile: File? = null
+    internal var pendingImportDirectory: File? = null
+    internal var fileManagerDialog: AlertDialog? = null
+    internal var commandHistory = mutableListOf<String>()
+    internal var commandHistoryIndex = -1
+    internal val poller = object : Runnable {
         override fun run() {
             if (!watching) return
             refreshLog()
@@ -343,7 +343,7 @@ class MainActivity : Activity() {
     }
 
 
-    private fun checkForAppUpdate() {
+    internal fun checkForAppUpdate() {
         val progress = AlertDialog.Builder(this)
             .setTitle("App updates")
             .setMessage("Checking GitHub Releases…")
@@ -413,7 +413,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun isVersionNewer(latest: String, installed: String): Boolean {
+    internal fun isVersionNewer(latest: String, installed: String): Boolean {
         fun parseVersion(value: String): Pair<List<Int>, Boolean>? {
             val pieces = value.removePrefix("v").split("-", limit = 2)
             val numbers = pieces[0].split(".").map { it.toIntOrNull() ?: return null }
@@ -431,7 +431,7 @@ class MainActivity : Activity() {
         return remote.second && !local.second
     }
 
-    private fun profileRuntimeState(profileId: String): String {
+    internal fun profileRuntimeState(profileId: String): String {
         val base = File(filesDir, "servers/" + profileId)
         val marker = File(base, ".rustmc-host-running")
         val markerAge = System.currentTimeMillis() - marker.lastModified()
@@ -455,7 +455,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun restoreActiveProfileState() {
+    internal fun restoreActiveProfileState() {
         val log = File(serverDir, "server.log")
         if (!log.isFile) {
             status.text = "● STOPPED"
@@ -474,7 +474,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startWatching() {
+    internal fun startWatching() {
         baseline = File(serverDir, "server.log").let { if (it.exists()) it.readText().length else 0 }
         handler.removeCallbacks(poller); watching = true; handler.postDelayed(poller, 2000)
     }
@@ -482,7 +482,7 @@ class MainActivity : Activity() {
     override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
     override fun onResume() { super.onResume(); if (watching) handler.postDelayed(poller, 500) }
 
-    private fun manageProfiles() {
+    internal fun manageProfiles() {
         val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toList()?.sorted() ?: listOf("default")
         val running = ids.count { profileRuntimeState(it) == "RUNNING" || profileRuntimeState(it) == "RESTARTING" }
         val labels = ids.map { id ->
@@ -512,7 +512,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null).show()
     }
 
-    private fun showProfileActions(profileId: String) {
+    internal fun showProfileActions(profileId: String) {
         val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
         val profileName = profilePrefs.getString("name", profileId) ?: profileId
         val state = profileRuntimeState(profileId)
@@ -539,7 +539,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun startServerForProfile(profileId: String) {
+    internal fun startServerForProfile(profileId: String) {
         if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) return
         val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
         val base = File(filesDir, "servers/" + profileId).apply { mkdirs() }
@@ -590,7 +590,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun stopServerForProfile(profileId: String) {
+    internal fun stopServerForProfile(profileId: String) {
         startService(Intent(this, MinecraftServerService::class.java)
             .setAction("stop").putExtra("profileId", profileId))
         if (profileId == activeProfileId) {
@@ -601,7 +601,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun cloneActiveProfile() {
+    internal fun cloneActiveProfile() {
         if (profileRuntimeState(activeProfileId) in listOf("RUNNING", "RESTARTING") ||
             status.text.toString().contains("STARTING")) {
             AlertDialog.Builder(this).setTitle("Stop the server first")
@@ -676,7 +676,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun createProfile() {
+    internal fun createProfile() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 8, 18, 0)
@@ -754,7 +754,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun showServerFiles() {
+    internal fun showServerFiles() {
         AlertDialog.Builder(this)
             .setTitle("Server directory")
             .setMessage("RustMC Host stores the active server here:\n\n${serverDir.absolutePath}\n\nThe JAR, EULA, server.properties, world, and logs are kept in this folder. The EULA file is created automatically when you save settings.")
@@ -762,7 +762,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun downloadServerSoftware() {
+    internal fun downloadServerSoftware() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         val kinds = listOf("Vanilla", "Paper", "Purpur", "Fabric", "Forge")
         val picker = Spinner(this).apply {
@@ -833,7 +833,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun browseMinecraftVersions(software: String, target: EditText) {
+    internal fun browseMinecraftVersions(software: String, target: EditText) {
         val loading = AlertDialog.Builder(this)
             .setTitle("Loading $software versions")
             .setMessage("Fetching the latest version catalog…")
@@ -925,13 +925,13 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun isInsideServerDirectory(file: File): Boolean {
+    internal fun isInsideServerDirectory(file: File): Boolean {
         val root = serverDir.canonicalFile
         val candidate = file.canonicalFile
         return candidate.path == root.path || candidate.path.startsWith(root.path + File.separator)
     }
 
-    private fun openServerDirectory(directory: File) {
+    internal fun openServerDirectory(directory: File) {
         val current = try { directory.canonicalFile } catch (e: Exception) {
             console.text = "Could not open folder: " + e.message
             return
@@ -1111,11 +1111,11 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun dialogSafeDismissForImport() {
+    internal fun dialogSafeDismissForImport() {
         fileManagerDialog?.dismiss()
     }
 
-    private fun showServerDirectoryActions(directory: File) {
+    internal fun showServerDirectoryActions(directory: File) {
         if (!isInsideServerDirectory(directory) || !directory.isDirectory || directory == serverDir.canonicalFile) return
         AlertDialog.Builder(this).setTitle(directory.name)
             .setItems(arrayOf("Open folder", "Rename", "Delete")) { _, which ->
@@ -1130,7 +1130,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun importServerFileFromDevice(directory: File, uri: android.net.Uri) {
+    internal fun importServerFileFromDevice(directory: File, uri: android.net.Uri) {
         if (!isInsideServerDirectory(directory) || !directory.isDirectory) {
             console.text = "Import destination is no longer available."
             return
@@ -1199,7 +1199,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun showCreateFileMenu(directory: File) {
+    internal fun showCreateFileMenu(directory: File) {
         AlertDialog.Builder(this).setTitle("Create in " + directory.name)
             .setItems(arrayOf("New text file", "New folder")) { _, which ->
                 val input = EditText(this).apply {
@@ -1226,7 +1226,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun showServerFileActions(file: File) {
+    internal fun showServerFileActions(file: File) {
         if (!isInsideServerDirectory(file) || !file.isFile) return
         val editable = file.length() <= 1024 * 1024 &&
             file.extension.lowercase() in setOf("txt", "properties", "json", "yml", "yaml", "toml", "cfg", "conf", "log", "xml")
@@ -1242,7 +1242,7 @@ class MainActivity : Activity() {
         }.show()
     }
 
-    private fun editServerTextFile(file: File) {
+    internal fun editServerTextFile(file: File) {
         if (!isInsideServerDirectory(file) || file.length() > 1024 * 1024) {
             console.text = "Only text files up to 1 MB can be edited here."
             return
@@ -1272,7 +1272,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun exportServerFile(file: File) {
+    internal fun exportServerFile(file: File) {
         if (!isInsideServerDirectory(file) || !file.isFile) return
         exportPendingFile = file
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -1282,7 +1282,7 @@ class MainActivity : Activity() {
         }, 11)
     }
 
-    private fun renameServerFile(file: File) {
+    internal fun renameServerFile(file: File) {
         val input = EditText(this).apply { setText(file.name); setSingleLine(true) }
         AlertDialog.Builder(this).setTitle("Rename file").setView(input)
             .setNegativeButton("Cancel", null).setPositiveButton("Rename") { _, _ ->
@@ -1296,7 +1296,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun deleteServerFile(file: File) {
+    internal fun deleteServerFile(file: File) {
         AlertDialog.Builder(this).setTitle("Delete " + file.name)
             .setMessage("This permanently deletes this file or directory from the active server profile.")
             .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
@@ -1305,7 +1305,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun showBackupManager() {
+    internal fun showBackupManager() {
         val enabled = CheckBox(this).apply {
             text = "Create an automatic backup every 24 hours"
             setTextColor(Color.WHITE)
@@ -1341,14 +1341,14 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun importBackupFromDevice() {
+    internal fun importBackupFromDevice() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/zip"
         }, 12)
     }
 
-    private fun importBackupUri(uri: android.net.Uri) {
+    internal fun importBackupUri(uri: android.net.Uri) {
         val directory = WorldBackupManager.backupDirectory(this, activeProfileId)
         val destination = File(directory, activeProfileId + "-imported-" + System.currentTimeMillis() + ".zip")
         val temporary = File(directory, destination.name + ".part")
@@ -1407,7 +1407,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun createProfileBackup() {
+    internal fun createProfileBackup() {
         if (!ensureWorldServerStopped()) return
         status.text = "● CREATING BACKUP"
         Thread {
@@ -1424,7 +1424,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun browseProfileBackups() {
+    internal fun browseProfileBackups() {
         val backups = WorldBackupManager.listBackups(this, activeProfileId)
         if (backups.isEmpty()) {
             AlertDialog.Builder(this).setTitle("No backups yet")
@@ -1438,7 +1438,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null).show()
     }
 
-    private fun exportBackupFile(file: File) {
+    internal fun exportBackupFile(file: File) {
         if (!file.isFile || !file.name.endsWith(".zip", true)) return
         exportPendingFile = file
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -1448,7 +1448,7 @@ class MainActivity : Activity() {
         }, 11)
     }
 
-    private fun showBackupActions(backup: File) {
+    internal fun showBackupActions(backup: File) {
         AlertDialog.Builder(this).setTitle(backup.name)
             .setItems(arrayOf("Restore this backup", "Export backup ZIP", "Delete backup")) { _, which ->
                 when (which) {
@@ -1481,7 +1481,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun openModrinthBrowser() {
+    internal fun openModrinthBrowser() {
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val form = LinearLayout(this).apply {
@@ -1556,7 +1556,7 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun showModrinthProjects(
+    internal fun showModrinthProjects(
         projects: List<ModrinthClient.Project>,
         projectType: String,
         gameVersion: String,
@@ -1577,7 +1577,7 @@ class MainActivity : Activity() {
             }.setNegativeButton("Close", null).show()
     }
 
-    private fun loadModrinthVersions(
+    internal fun loadModrinthVersions(
         project: ModrinthClient.Project,
         projectType: String,
         gameVersion: String,
@@ -1614,7 +1614,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun installModrinthFile(
+    internal fun installModrinthFile(
         project: ModrinthClient.Project,
         projectType: String,
         selected: ModrinthClient.FileVersion
@@ -1637,7 +1637,7 @@ class MainActivity : Activity() {
         downloadModrinthFile(projectType, selected)
     }
 
-    private fun downloadModrinthFile(projectType: String, selected: ModrinthClient.FileVersion) {
+    internal fun downloadModrinthFile(projectType: String, selected: ModrinthClient.FileVersion) {
         if (projectType == "modpack") {
             installModrinthModpack(selected)
             return
@@ -1676,7 +1676,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun copyProfileToModpackStaging(source: File, destination: File) {
+    internal fun copyProfileToModpackStaging(source: File, destination: File) {
         if (!source.isDirectory) throw IllegalStateException("Active profile directory is missing")
         if (!destination.mkdirs()) throw IllegalStateException("Could not create modpack staging directory")
         val excluded = setOf("logs", "crash-reports", "backups", "cache")
@@ -1698,7 +1698,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun clearExistingModpackFiles(staging: File) {
+    internal fun clearExistingModpackFiles(staging: File) {
         val managed = listOf(
             "server.jar", "libraries", "mods", "config", "defaultconfigs",
             "kubejs", "scripts", "plugins", "run.sh", "run.bat",
@@ -1714,7 +1714,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun commitModpackStaging(staging: File) {
+    internal fun commitModpackStaging(staging: File) {
         val original = serverDir.canonicalFile
         val parent = original.parentFile ?: throw IllegalStateException("Invalid server profile path")
         val displaced = File(parent, "." + activeProfileId + "-before-modpack-" + System.currentTimeMillis())
@@ -1728,7 +1728,7 @@ class MainActivity : Activity() {
         displaced.deleteRecursively()
     }
 
-    private fun installModrinthModpack(selected: ModrinthClient.FileVersion) {
+    internal fun installModrinthModpack(selected: ModrinthClient.FileVersion) {
         if (!ensureWorldServerStopped()) return
         if (!selected.fileName.endsWith(".mrpack", true)) {
             console.text = "The selected Modrinth project file is not a .mrpack archive."
@@ -1850,7 +1850,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun managePlayers() {
+    internal fun managePlayers() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 8, 18, 0)
@@ -1897,14 +1897,14 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun sendCommandToService(command: String) {
+    internal fun sendCommandToService(command: String) {
         if (command.isBlank() || command.length > 256 || command.contains('\n') || command.contains('\r')) return
         startService(Intent(this, MinecraftServerService::class.java)
             .setAction("command").putExtra("profileId", activeProfileId).putExtra("command", command))
         console.text = "> " + command
     }
 
-    private fun showPerformanceMonitor() {
+    internal fun showPerformanceMonitor() {
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val body = TextView(this).apply {
@@ -2046,7 +2046,7 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun ensureWorldServerStopped(): Boolean {
+    internal fun ensureWorldServerStopped(): Boolean {
         val state = profileRuntimeState(activeProfileId)
         if (state == "RUNNING" || state == "RESTARTING") {
             AlertDialog.Builder(this).setTitle("Stop the server first")
@@ -2057,11 +2057,11 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun discoverWorlds(): List<File> =
+    internal fun discoverWorlds(): List<File> =
         serverDir.listFiles()?.filter { it.isDirectory && File(it, "level.dat").isFile }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
-    private fun showWorldManager() {
+    internal fun showWorldManager() {
         val worlds = discoverWorlds()
         val options = mutableListOf("＋  Import world ZIP from device")
         worlds.forEach { world ->
@@ -2078,7 +2078,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showWorldActions(world: File) {
+    internal fun showWorldActions(world: File) {
         val activeWorld = prefs.getString("levelName", "world") ?: "world"
         val isActive = world.name == activeWorld
         val actions = arrayOf(
@@ -2098,7 +2098,7 @@ class MainActivity : Activity() {
             }.setNegativeButton("Close", null).show()
     }
 
-    private fun setActiveWorld(world: File) {
+    internal fun setActiveWorld(world: File) {
         if (!ensureWorldServerStopped()) return
         if (!world.isDirectory || !File(world, "level.dat").isFile) {
             console.text = "That directory does not contain a Minecraft level.dat file."
@@ -2110,7 +2110,7 @@ class MainActivity : Activity() {
         refreshProfile()
     }
 
-    private fun deleteWorld(world: File) {
+    internal fun deleteWorld(world: File) {
         if (!ensureWorldServerStopped()) return
         val activeWorld = prefs.getString("levelName", "world") ?: "world"
         if (world.name == activeWorld) {
@@ -2131,7 +2131,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun duplicateWorld(world: File) {
+    internal fun duplicateWorld(world: File) {
         if (!ensureWorldServerStopped()) return
         val input = EditText(this).apply {
             hint = "New world folder name"
@@ -2165,7 +2165,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun copyDirectoryTree(source: File, destination: File) {
+    internal fun copyDirectoryTree(source: File, destination: File) {
         if (!source.isDirectory) throw IllegalArgumentException("Source world is not a directory")
         if (!destination.mkdirs()) throw IllegalStateException("Could not create world destination")
         source.walkTopDown().forEach { item ->
@@ -2184,7 +2184,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun exportWorld(world: File) {
+    internal fun exportWorld(world: File) {
         if (!ensureWorldServerStopped()) return
         if (!world.isDirectory || !File(world, "level.dat").isFile) return
         status.text = "● EXPORTING WORLD"
@@ -2218,7 +2218,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun importWorldFromDevice() {
+    internal fun importWorldFromDevice() {
         if (!ensureWorldServerStopped()) return
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -2226,7 +2226,7 @@ class MainActivity : Activity() {
         }, 13)
     }
 
-    private fun importWorldUri(uri: android.net.Uri) {
+    internal fun importWorldUri(uri: android.net.Uri) {
         if (!ensureWorldServerStopped()) return
         val staging = File(serverDir, ".world-import-staging-" + System.currentTimeMillis())
         staging.mkdirs()
@@ -2317,7 +2317,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun showDiagnostics() {
+    internal fun showDiagnostics() {
         val memory = android.app.ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
         val stat = android.os.StatFs(filesDir.absolutePath)
@@ -2374,7 +2374,7 @@ class MainActivity : Activity() {
             .setNeutralButton("Close", null).show()
     }
 
-    private fun importJar() {
+    internal fun importJar() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
         }, 10)
@@ -2423,7 +2423,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { console.text = "Import failed: " + e.message }
     }
 
-    private fun settings() {
+    internal fun settings() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         fun field(h: String, v: String) = EditText(this).apply {
             hint = h
@@ -2572,7 +2572,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun recommendedJavaMajor(minecraftVersion: String): Int? {
+    internal fun recommendedJavaMajor(minecraftVersion: String): Int? {
         val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim()) ?: return null
         val first = match.groupValues[1].toIntOrNull() ?: return null
         val minor = match.groupValues[2].toIntOrNull() ?: return null
@@ -2588,7 +2588,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun javaMinimumNote(minecraftVersion: String): String {
+    internal fun javaMinimumNote(minecraftVersion: String): String {
         val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim())
             ?: return "Minecraft version not recognized. Java selection remains manual."
         val first = match.groupValues[1].toIntOrNull() ?: return "Minecraft version not recognized."
@@ -2604,13 +2604,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun javaRecommendationText(minecraftVersion: String): String {
+    internal fun javaRecommendationText(minecraftVersion: String): String {
         val recommended = recommendedJavaMajor(minecraftVersion)
             ?: return "Enter a Minecraft release such as 1.20.1 or 26.1 to see a Java recommendation."
         return "Recommended Java $recommended · " + javaMinimumNote(minecraftVersion)
     }
 
-    private fun writeProperties() {
+    internal fun writeProperties() {
         File(serverDir, "eula.txt").writeText("eula=${eula}\n")
         fun prop(key: String, value: String) = "$key=$value\n"
         val properties = buildString {
@@ -2629,7 +2629,7 @@ class MainActivity : Activity() {
         File(serverDir, "server.properties").writeText(properties)
     }
 
-    private fun installRuntime() {
+    internal fun installRuntime() {
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val deviceInfo = RuntimeInstaller.deviceInfo(this)
@@ -2770,7 +2770,7 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun installRuntimeVersion(
+    internal fun installRuntimeVersion(
         major: Int,
         architecture: String,
         runtimeStatus: TextView,
@@ -2810,7 +2810,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun startServer() {
+    internal fun startServer() {
         val selectedSoftware = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val forgeId = prefs.getString("forgeId", "") ?: ""
         val forgeArgs = File(serverDir, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
@@ -2834,13 +2834,13 @@ class MainActivity : Activity() {
         } catch (e: Exception) { console.text = "Service launch failed: " + e.message }
     }
 
-    private fun stopServer() {
+    internal fun stopServer() {
         startService(Intent(this, MinecraftServerService::class.java)
             .setAction("stop").putExtra("profileId", activeProfileId))
         status.text = "● STOP REQUESTED"; startWatching()
     }
 
-    private fun sendServerCommand() {
+    internal fun sendServerCommand() {
         val command = commandInput.text.toString().trim()
         if (command.isBlank()) return
         rememberCommand(command)
@@ -2848,7 +2848,7 @@ class MainActivity : Activity() {
         commandInput.text.clear()
     }
 
-    private fun rememberCommand(command: String) {
+    internal fun rememberCommand(command: String) {
         if (command.isBlank() || command.contains(10.toChar()) || command.contains(13.toChar())) return
         if (commandHistory.lastOrNull() != command) commandHistory.add(command)
         while (commandHistory.size > 50) commandHistory.removeAt(0)
@@ -2856,14 +2856,14 @@ class MainActivity : Activity() {
         commandHistoryIndex = commandHistory.size
     }
 
-    private fun recallCommandHistory(direction: Int) {
+    internal fun recallCommandHistory(direction: Int) {
         if (commandHistory.isEmpty()) return
         commandHistoryIndex = (commandHistoryIndex + direction).coerceIn(0, commandHistory.size)
         commandInput.setText(commandHistory.getOrNull(commandHistoryIndex) ?: "")
         commandInput.setSelection(commandInput.text.length)
     }
 
-    private fun showCommandHistory() {
+    internal fun showCommandHistory() {
         if (commandHistory.isEmpty()) {
             AlertDialog.Builder(this).setTitle("Command history")
                 .setMessage("Commands sent from this profile will appear here.")
@@ -2886,7 +2886,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null).show()
     }
 
-    private fun updateMetrics(logText: String) {
+    internal fun updateMetrics(logText: String) {
         val playerRegex = Regex("""There are (\d+) of a max of (\d+) players online""")
         val playerMatch = playerRegex.findAll(logText).lastOrNull()
         val players = playerMatch?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: "--"
@@ -2897,7 +2897,7 @@ class MainActivity : Activity() {
         metrics.text = "Players: $players | TPS 1m/5m/15m: $tps"
     }
 
-    private fun refreshLog() {
+    internal fun refreshLog() {
         val file = File(serverDir, "server.log")
         val text = if (file.exists()) file.readText().takeLast(50000) else "No server.log yet."
         if (console.text.toString() != text) {
@@ -2909,7 +2909,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun refreshProfile() {
+    internal fun refreshProfile() {
         val software = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val ready = if (software == "FORGE") {
             val forgeId = prefs.getString("forgeId", "") ?: ""
