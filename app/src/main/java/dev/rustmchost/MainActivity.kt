@@ -2729,6 +2729,9 @@ class MainActivity : Activity() {
             .setPositiveButton("Install & select", null)
             .create()
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                dialog.dismiss()
+            }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val major = selectedMajor()
                 val java = RuntimeInstaller.runtimePath(this, major)
@@ -2745,45 +2748,66 @@ class MainActivity : Activity() {
             val installButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             installButton.setOnClickListener {
                 val major = selectedMajor()
+                val existingRuntime = RuntimeInstaller.runtimePath(this, major)
+                val forceReinstall = existingRuntime.isFile && existingRuntime.canExecute()
+                if (forceReinstall) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Reinstall Java $major?")
+                        .setMessage("This will replace the installed Java runtime for the detected ABI. Server worlds and settings are not changed.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Reinstall") { _, _ -> installRuntimeVersion(major, architecture, runtimeStatus, installButton, dialog) }
+                        .show()
+                    return@setOnClickListener
+                }
                 val java = RuntimeInstaller.runtimePath(this, major)
                 if (major == 22) {
                     runtimeStatus.text = "Java 22 is manual-only. Import an Android-compatible runtime to:\n${java.parentFile?.parentFile?.absolutePath}"
                     return@setOnClickListener
                 }
-                installButton.isEnabled = false
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = false
-                runtimeStatus.text = "Downloading and installing Java $major ($architecture)…"
-                status.text = "● INSTALLING JAVA $major"
-                Thread {
-                    try {
-                        RuntimeInstaller.install(this, major) { message ->
-                            runOnUiThread {
-                                console.text = message
-                                runtimeStatus.text = message
-                            }
-                        }
-                        runOnUiThread {
-                            javaMajor = major
-                            prefs.edit().putInt("javaMajor", major).apply()
-                            refreshProfile()
-                            status.text = "● JAVA $major READY"
-                            runtimeStatus.text = "● Java $major ($architecture) installed and selected for this profile.\n${RuntimeInstaller.runtimePath(this, major).absolutePath}"
-                            installButton.isEnabled = true
-                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
-                        }
-                    } catch (e: Exception) {
-                        runOnUiThread {
-                            status.text = "● RUNTIME INSTALL FAILED"
-                            runtimeStatus.text = "Install failed: ${e.message}"
-                            console.text = "Runtime error: ${e.message}"
-                            installButton.isEnabled = true
-                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
-                        }
-                    }
-                }.start()
+                installRuntimeVersion(major, architecture, runtimeStatus, installButton, dialog)
             }
         }
         dialog.show()
+    }
+
+    private fun installRuntimeVersion(
+        major: Int,
+        architecture: String,
+        runtimeStatus: TextView,
+        installButton: Button,
+        dialog: AlertDialog
+    ) {
+        installButton.isEnabled = false
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = false
+        runtimeStatus.text = "Downloading and installing Java $major ($architecture)…"
+        status.text = "● INSTALLING JAVA $major"
+        Thread {
+            try {
+                RuntimeInstaller.install(this, major) { message ->
+                    runOnUiThread {
+                        console.text = message
+                        runtimeStatus.text = message
+                    }
+                }
+                runOnUiThread {
+                    javaMajor = major
+                    prefs.edit().putInt("javaMajor", major).apply()
+                    refreshProfile()
+                    status.text = "● JAVA $major READY"
+                    runtimeStatus.text = "● Java $major ($architecture) installed and selected for this profile.\n${RuntimeInstaller.runtimePath(this, major).absolutePath}"
+                    installButton.isEnabled = true
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "● RUNTIME INSTALL FAILED"
+                    runtimeStatus.text = "Install failed: ${e.message}"
+                    console.text = "Runtime error: ${e.message}"
+                    installButton.isEnabled = true
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                }
+            }
+        }.start()
     }
 
     private fun startServer() {
