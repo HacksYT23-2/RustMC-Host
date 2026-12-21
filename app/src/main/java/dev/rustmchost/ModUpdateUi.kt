@@ -159,6 +159,7 @@ internal fun MainActivity.installTrackedModUpdate(
         } catch (e: Exception) {
             replacement.delete()
             if (backupFile?.exists() == true && !oldFile.exists()) backupFile.renameTo(oldFile)
+            backupFile?.let { File(it.parentFile, it.name + ".json").delete() }
             runOnUiThread {
                 status.text = "● UPDATE FAILED"
                 console.text = "Could not update ${installed.title}: ${e.message}"
