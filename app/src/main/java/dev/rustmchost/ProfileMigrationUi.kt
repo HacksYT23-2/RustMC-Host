@@ -33,12 +33,12 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
     val software = Spinner(this).apply {
         adapter = ArrayAdapter(this@importBackupAsNewProfile, android.R.layout.simple_spinner_dropdown_item, softwareOptions)
     }
-    val javaOptions = RuntimeInstaller.supportedMajors
+    val javaOptions = RuntimeInstaller.selectableMajors(this, javaMajor)
     val java = Spinner(this).apply {
         adapter = ArrayAdapter(
             this@importBackupAsNewProfile,
             android.R.layout.simple_spinner_dropdown_item,
-            javaOptions.map { "Java $it" }
+            javaOptions.map { major -> if (major == 22) "Java 22 · manual" else "Java $major" }
         )
         setSelection(javaOptions.indexOf(javaMajor).coerceAtLeast(0))
     }
