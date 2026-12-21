@@ -2302,7 +2302,7 @@ class MainActivity : Activity() {
             else -> architecture
         }
         val architectureCard = TextView(this).apply {
-            text = "DEVICE RUNTIME ARCHITECTURE\n$architectureLabel"
+            text = "INSTALLED APP RUNTIME ABI\n$architectureLabel"
             textSize = 13f
             setTextColor(Color.WHITE)
             setLineSpacing(dp(3).toFloat(), 1f)
