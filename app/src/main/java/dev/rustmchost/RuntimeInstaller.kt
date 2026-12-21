@@ -368,10 +368,10 @@ object RuntimeInstaller {
 
         val releaseFile = File(runtimeHome, "release")
         val releaseVersion = if (releaseFile.isFile) {
-            Regex("(?m)^JAVA_VERSION=\\"([^\\"]+)\\"")
+            Regex("""(?m)^JAVA_VERSION=["']?([0-9][A-Za-z0-9._+-]*)["']?""")
                 .find(releaseFile.readText())?.groupValues?.getOrNull(1)
         } else null
-        val outputVersion = Regex("(?i)(?:openjdk|java) version \\"([^\\"]+)\\"")
+        val outputVersion = Regex("""(?i)(?:openjdk|java) version ["']?([0-9][A-Za-z0-9._+-]*)""")
             .find(versionOutput)?.groupValues?.getOrNull(1)
         val actualVersion = releaseVersion ?: outputVersion
             ?: throw IllegalStateException(
