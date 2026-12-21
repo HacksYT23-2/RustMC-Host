@@ -526,6 +526,9 @@ object RuntimeInstaller {
                 progress("Existing Java $major runtime failed validation; repairing it. " + (e.message ?: ""))
             }
         }
+        if (major !in JavaRuntimeSupport.supportedMajors) {
+            throw IllegalArgumentException("Unsupported Java major: " + major)
+        }
         if (!JavaRuntimeSupport.isDownloadableOn(major, arch)) {
             throw IllegalStateException(JavaRuntimeSupport.unavailablePackageMessage(major, arch))
         }
