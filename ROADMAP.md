@@ -15,7 +15,7 @@ This roadmap separates features that already exist in the app, features being ad
 - **Player activity:** parse recent join/leave lines from the current server log. Counts are limited to the scanned log window and are not UUID-based or exact playtime.
 - **Portable profile templates:** export safe configuration-only JSON templates and import them as new profiles with validated settings and an unused port.
 - **Performance Advisor:** offer RAM, heap, render-distance, CPU-core and battery-temperature suggestions without changing settings automatically.
-- **Server event history and notifications:** record process launches, start failures and unexpected exits. Android notifications depend on notification permission.
+- **Server event history and notifications:** record process launches, start failures, unexpected exits, and successful manual/local/cloud backups. Cloud uploads are reopened and checked against the local SHA-256 before success is reported. Android notifications depend on notification permission.
 
 ### Existing capabilities retained
 
