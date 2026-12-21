@@ -346,11 +346,14 @@ object RuntimeInstaller {
                             when {
                                 entry.isDirectory -> output.mkdirs()
                                 entry.isSymbolicLink -> {
-                                    val link = Paths.get(entry.linkName)
-                                    if (link.isAbsolute || entry.linkName.replace('\\', '/').split('/').any { it == ".." }) {
+                                    val link = Paths.get(entry.linkName.replace('\\', '/'))
+                                    val parent = output.parentFile
+                                        ?: throw SecurityException("Invalid symbolic link parent in Java archive: " + entry.name)
+                                    val resolvedTarget = parent.toPath().resolve(link).normalize()
+                                    if (link.isAbsolute || !resolvedTarget.startsWith(staging.toPath().normalize())) {
                                         throw SecurityException("Unsafe symbolic link in Java archive: " + entry.name)
                                     }
-                                    output.parentFile?.mkdirs()
+                                    parent.mkdirs()
                                     output.delete()
                                     Files.createSymbolicLink(output.toPath(), link)
                                 }
