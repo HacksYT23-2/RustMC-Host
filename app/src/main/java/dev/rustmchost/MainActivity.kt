@@ -17,6 +17,7 @@ import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : Activity() {
     private lateinit var info: TextView
@@ -229,7 +230,7 @@ class MainActivity : Activity() {
         val profileRow = row()
         addPair(profileRow,
             actionButton("Server manager") { manageProfiles() },
-            actionButton("File manager") { openServerDirectory(serverDir) })
+            actionButton("Browse files") { openServerDirectory(serverDir) })
         page.addView(profileRow)
         val softwareRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(softwareRow,
@@ -243,7 +244,7 @@ class MainActivity : Activity() {
         page.addView(setupRow)
         val toolsRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(toolsRow,
-            actionButton("Files & backups") { showBackupManager() },
+            actionButton("Backups") { showBackupManager() },
             actionButton("Mods & plugins", Color.rgb(65, 37, 47)) { openModrinthBrowser() })
         page.addView(toolsRow)
         val adminRow = row().apply { setPadding(0, dp(10), 0, 0) }
@@ -946,14 +947,21 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(46), 1f))
         actionRow.addView(fileButton("Import") {
             pendingImportDirectory = current
+            dialogSafeDismissForImport()
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
             }, 14)
         }, LinearLayout.LayoutParams(0, dp(46), 1f))
-        actionRow.addView(fileButton("New") { showCreateFileMenu(current) },
+        actionRow.addView(fileButton("New") {
+            fileManagerDialog?.dismiss()
+            showCreateFileMenu(current)
+        },
             LinearLayout.LayoutParams(0, dp(46), 1f))
-        actionRow.addView(fileButton("Refresh") { refreshEntries("") },
+        actionRow.addView(fileButton("Refresh") {
+            search.setText("")
+            refreshEntries("")
+        },
             LinearLayout.LayoutParams(0, dp(46), 1f))
 
         content.addView(location, LinearLayout.LayoutParams(-1, -2))
@@ -1000,6 +1008,10 @@ class MainActivity : Activity() {
             (resources.displayMetrics.widthPixels * 0.96f).toInt(),
             (resources.displayMetrics.heightPixels * 0.86f).toInt()
         )
+    }
+
+    private fun dialogSafeDismissForImport() {
+        fileManagerDialog?.dismiss()
     }
 
     private fun showServerDirectoryActions(directory: File) {
@@ -2281,6 +2293,12 @@ class MainActivity : Activity() {
         }
         if (requestCode == 13 && resultCode == RESULT_OK && data?.data != null) {
             importWorldUri(data.data!!)
+            return
+        }
+        if (requestCode == 14 && resultCode == RESULT_OK && data?.data != null) {
+            val destination = pendingImportDirectory ?: serverDir
+            pendingImportDirectory = null
+            importServerFileFromDevice(destination, data.data!!)
             return
         }
         if (requestCode != 10 || resultCode != RESULT_OK || data?.data == null) return
