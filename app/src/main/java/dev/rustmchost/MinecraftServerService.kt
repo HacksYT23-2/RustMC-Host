@@ -19,6 +19,7 @@ class MinecraftServerService : Service() {
         @Volatile var worker: Thread? = null
         @Volatile var monitor: Thread? = null
         @Volatile var stopRequested: Boolean = false
+        @Volatile var restartRequested: Boolean = false
     }
 
     private data class LaunchConfig(
@@ -197,6 +198,12 @@ class MinecraftServerService : Service() {
                     val title = if (exitCode == 0) "Server process stopped" else "Server crashed"
                     postServerEvent(profileId, title, "The server process exited with code $exitCode.")
                 }
+                if (session.restartRequested && !session.stopRequested) {
+                    session.restartRequested = false
+                    logFile.appendText("[Host] Scheduled restart requested. Relaunching in 5 seconds.\\n")
+                    Thread.sleep(5000L)
+                    continue
+                }
                 if (!config.autoRestart || session.stopRequested || exitCode == 0 || restartCount >= 3) break
                 restartCount++
                 logFile.appendText(
@@ -227,6 +234,27 @@ class MinecraftServerService : Service() {
         }
     }
 
+    private fun requestScheduledRestart(session: ServerSession) {
+        val running = session.process ?: return
+        if (!running.isAlive || session.stopRequested || session.restartRequested) return
+        session.restartRequested = true
+        postServerEvent(session.profileId, "Scheduled restart", "Saving the world before restarting the server.")
+        sendCommand(session, "say RustMC Host scheduled restart: saving world and restarting shortly.")
+        sendCommand(session, "save-all flush")
+        Thread {
+            try {
+                Thread.sleep(3000L)
+                if (!session.stopRequested && session.process === running && running.isAlive) {
+                    sendCommand(session, "stop")
+                }
+            } catch (_: InterruptedException) { }
+        }.apply {
+            name = "RustMC-Scheduled-Restart-" + session.profileId
+            isDaemon = true
+            start()
+        }
+    }
+
     private fun sendCommand(session: ServerSession, command: String) {
         try {
             val running = session.process ?: return
@@ -248,7 +276,11 @@ class MinecraftServerService : Service() {
                     Thread.sleep(10000)
                     if (session.process?.isAlive != true) break
                     ScheduledServerTasks.drainPending(this, session.profileId) { command ->
-                        sendCommand(session, command)
+                        if (command.equals("restart", ignoreCase = true)) {
+                            requestScheduledRestart(session)
+                        } else {
+                            sendCommand(session, command)
+                        }
                     }
                     ticks++
                     if (ticks % 3 == 0) {
