@@ -60,17 +60,42 @@ object MinecraftVersionCatalog {
 
     private fun loadPaper(): List<Entry> {
         val root = JSONObject(getText(PAPER_PROJECT))
-        val groups = root.getJSONObject("versions")
+        val versions = root.opt("versions")
+            ?: throw IllegalStateException("PaperMC catalog has no versions field")
         val result = mutableListOf<Entry>()
-        val keys = groups.keys()
-        while (keys.hasNext()) {
-            val group = groups.getJSONArray(keys.next())
-            for (index in 0 until group.length()) {
-                val id = group.getString(index)
-                val preview = Regex("(?i)(-rc|-pre|-snapshot|snapshot)").containsMatchIn(id)
-                result.add(Entry(id, if (preview) "Preview build" else "Paper build"))
-            }
+
+        fun addVersion(item: Any?) {
+            val id = when (item) {
+                is JSONObject -> item.optJSONObject("version")?.optString("id")
+                    ?: item.optString("id")
+                else -> item?.toString()
+            }?.trim().orEmpty()
+            if (id.isBlank() || id == "null") return
+            val preview = Regex("(?i)(-rc|-pre|-snapshot|snapshot)").containsMatchIn(id)
+            result.add(Entry(id, if (preview) "Preview build" else "Paper build"))
         }
+
+        when (versions) {
+            is JSONArray -> {
+                for (index in 0 until versions.length()) {
+                    val item = versions.opt(index)
+                    if (item is JSONArray) {
+                        for (nested in 0 until item.length()) addVersion(item.opt(nested))
+                    } else addVersion(item)
+                }
+            }
+            is JSONObject -> {
+                val keys = versions.keys()
+                while (keys.hasNext()) {
+                    val group = versions.opt(keys.next())
+                    if (group is JSONArray) {
+                        for (index in 0 until group.length()) addVersion(group.opt(index))
+                    } else addVersion(group)
+                }
+            }
+            else -> throw IllegalStateException("PaperMC returned an unsupported version catalog format")
+        }
+        if (result.isEmpty()) throw IllegalStateException("PaperMC returned no Minecraft versions")
         return result
     }
 
