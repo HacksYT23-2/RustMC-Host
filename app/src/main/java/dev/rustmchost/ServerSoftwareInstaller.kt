@@ -367,15 +367,34 @@ object ServerSoftwareInstaller {
                     .directory(serverDirectory).redirectErrorStream(true)
                 RuntimeInstaller.configureProcessEnvironment(context, javaBinary, processBuilder)
                 val process = processBuilder.start()
-                installLog.outputStream().bufferedWriter().use { writer ->
-                    process.inputStream.bufferedReader().forEachLine { line ->
-                        writer.write(line)
-                        writer.newLine()
-                        writer.flush()
-                        progress(line.take(180))
+                val output = java.util.concurrent.atomic.AtomicReference("")
+                val reader = Thread {
+                    try {
+                        installLog.outputStream().bufferedWriter().use { writer ->
+                            process.inputStream.bufferedReader().forEachLine { line ->
+                                writer.write(line)
+                                writer.newLine()
+                                writer.flush()
+                                progress(line.take(180))
+                            }
+                        }
+                    } catch (e: Exception) {
+                        output.set(e.message ?: "Failed to read Forge installer output")
                     }
+                }.apply { isDaemon = true; name = "RustMC-Forge-installer-output"; start() }
+                val exit = if (process.waitFor(15, java.util.concurrent.TimeUnit.MINUTES)) {
+                    reader.join(5000)
+                    process.exitValue()
+                } else {
+                    process.destroy()
+                    if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
+                    reader.join(2000)
+                    -1
                 }
-                val exit = process.waitFor()
+                if (exit == -1) {
+                    throw IllegalStateException("Forge installer timed out after 15 minutes. Log: ${installLog.absolutePath}")
+                }
+                if (output.get().isNotBlank()) progress(output.get())
                 installer.delete()
                 val argsFile = File(serverDirectory, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
                 if (exit != 0 || !argsFile.isFile) {
