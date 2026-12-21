@@ -120,7 +120,17 @@ object RuntimeInstaller {
             File(home, "jre/lib/$arch/server"),
             File(home, "jre/lib/$arch/jli")
         )
-        return candidateDirectories.filter { it.isDirectory }.map { it.absolutePath }.distinct()
+        val existing = candidateDirectories.filter { it.isDirectory }.map { it.absolutePath }.distinct()
+        // Prefer architecture-specific Java 8 server libraries and modern server libraries.
+        return existing.sortedByDescending { path ->
+            when {
+                path.endsWith("/lib/$arch/server") || path.endsWith("/jre/lib/$arch/server") -> 5
+                path.endsWith("/lib/server") || path.endsWith("/jre/lib/server") -> 4
+                path.endsWith("/lib/$arch/jli") || path.endsWith("/jre/lib/$arch/jli") -> 3
+                path.endsWith("/lib/jli") -> 2
+                else -> 1
+            }
+        }
     }
 
     /** Configure JAVA_HOME and every native-library directory used by the bundled JRE layouts. */
