@@ -11,7 +11,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".MinecraftServerService" android:exported="false"
+        <activity android:name=".FileManagerActivity" android:exported="false"\n            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />\n        <service android:name=".MinecraftServerService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Running a user-started Minecraft Java server process" />
