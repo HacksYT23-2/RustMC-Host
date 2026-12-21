@@ -1807,10 +1807,11 @@ class MainActivity : Activity() {
                 }
                 val requiredJava = recommendedJavaMajor(metadata.minecraftVersion)
                     ?: throw IllegalStateException("Could not choose Java for Minecraft " + metadata.minecraftVersion)
-                if (requiredJava !in RuntimeInstaller.downloadableMajors) {
+                val selectedRuntime = RuntimeInstaller.runtimePath(this, requiredJava)
+                val runtimeAlreadyPresent = selectedRuntime.isFile && selectedRuntime.canExecute()
+                if (!RuntimeInstaller.isDownloadableOn(this, requiredJava) && !runtimeAlreadyPresent) {
                     throw IllegalStateException(
-                        "This pack recommends Java " + requiredJava +
-                            ", but an automatic Android runtime is not available. Install a compatible runtime manually."
+                        JavaRuntimeSupport.unavailablePackageMessage(requiredJava, RuntimeInstaller.runtimeArch(this))
                     )
                 }
 
@@ -1821,14 +1822,17 @@ class MainActivity : Activity() {
                     WorldBackupManager.createBackup(this, profileId)
                 } else null
 
-                val javaBeforeInstall = RuntimeInstaller.runtimePath(this, requiredJava)
-                if (!javaBeforeInstall.isFile || !javaBeforeInstall.canExecute()) {
+                val selectedJava = RuntimeInstaller.runtimePath(this, requiredJava)
+                if (!selectedJava.isFile || !selectedJava.canExecute()) {
                     runOnUiThread { console.text = "Installing Java " + requiredJava + " for " + metadata.name + "…" }
                     RuntimeInstaller.install(this, requiredJava) { message ->
                         runOnUiThread { console.text = message }
                     }
+                } else {
+                    RuntimeInstaller.verifyInstalledRuntime(this, requiredJava) { message ->
+                        runOnUiThread { console.text = message }
+                    }
                 }
-                val selectedJava = RuntimeInstaller.runtimePath(this, requiredJava)
                 if (!selectedJava.isFile || !selectedJava.canExecute()) {
                     throw IllegalStateException("Java " + requiredJava + " runtime did not install correctly.")
                 }
