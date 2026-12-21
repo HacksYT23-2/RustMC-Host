@@ -123,22 +123,33 @@ class MinecraftServerService : Service() {
             } else if (!jar.exists()) {
                 throw IllegalStateException("Server JAR missing; download or import server software")
             }
-            if (!java.isFile || !java.canExecute()) {
-                throw IllegalStateException(
-                    "Java " + config.javaMajor + " runtime is missing or not executable: " + java.absolutePath
-                )
-            }
             val profileVersion = getSharedPreferences("profile_$profileId", MODE_PRIVATE)
                 .getString("version", "") ?: ""
             val requiredJava = JavaRuntimeSupport.recommendedMajor(profileVersion)
-            if (requiredJava != null && config.javaMajor < requiredJava) {
+            val runtimeMajor = maxOf(config.javaMajor, requiredJava ?: config.javaMajor)
+            var java = RuntimeInstaller.runtimePath(this, runtimeMajor)
+            val runtimeCheckLines = mutableListOf<String>()
+            if (!java.isFile || !java.canExecute()) {
+                if (!RuntimeInstaller.isDownloadableOn(this, runtimeMajor)) {
+                    throw IllegalStateException(
+                        JavaRuntimeSupport.unavailablePackageMessage(runtimeMajor, RuntimeInstaller.runtimeArch(this))
+                    )
+                }
+                runtimeCheckLines += "Preparing Java $runtimeMajor for Minecraft $profileVersion…"
+                RuntimeInstaller.install(this, runtimeMajor) { runtimeCheckLines.add(it) }
+                java = RuntimeInstaller.runtimePath(this, runtimeMajor)
+            }
+            if (!java.isFile || !java.canExecute()) {
                 throw IllegalStateException(
-                    "Minecraft " + profileVersion + " requires Java " + requiredJava +
-                        " or newer; this profile selected Java " + config.javaMajor
+                    "Java $runtimeMajor runtime is missing or not executable after installation: " + java.absolutePath
                 )
             }
-            val runtimeCheckLines = mutableListOf<String>()
-            RuntimeInstaller.verifyInstalledRuntime(this, config.javaMajor) { runtimeCheckLines.add(it) }
+            RuntimeInstaller.verifyInstalledRuntime(this, runtimeMajor) { runtimeCheckLines.add(it) }
+            if (runtimeMajor != config.javaMajor) {
+                getSharedPreferences("profile_$profileId", MODE_PRIVATE).edit()
+                    .putInt("javaMajor", runtimeMajor).apply()
+                runtimeCheckLines += "Profile Java corrected to compatible major $runtimeMajor."
+            }
             if (runtimeCheckLines.isNotEmpty()) {
                 logFile.parentFile?.mkdirs()
                 logFile.appendText("[Host] Java runtime validation: " + runtimeCheckLines.joinToString(" | ") + "\\n")
@@ -156,7 +167,7 @@ class MinecraftServerService : Service() {
 
             logFile.appendText(
                 "\n[Host] Profile: " + profileId + "\n[Host] Software: " + config.software +
-                    "\n[Host] Java: " + java.absolutePath + "\n[Host] Java major: " + config.javaMajor +
+                    "\n[Host] Java: " + java.absolutePath + "\n[Host] Java major: " + runtimeMajor +
                     "\n[Host] JVM args: " + args.drop(1).joinToString(" ") +
                     "\n[Host] Working directory: " + base.absolutePath + "\n"
             )
