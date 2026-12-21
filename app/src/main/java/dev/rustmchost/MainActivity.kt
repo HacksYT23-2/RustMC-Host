@@ -2381,6 +2381,26 @@ class MainActivity : Activity() {
     @Deprecated("Document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 15 && resultCode == RESULT_OK && data?.data != null) {
+            try {
+                val uri = data.data!!
+                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                if (flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0) {
+                    throw IllegalStateException("The selected document provider did not grant write access.")
+                }
+                contentResolver.takePersistableUriPermission(uri, flags)
+                prefs.edit().putString("cloudBackupTreeUri", uri.toString()).apply()
+                if (prefs.getBoolean("autoCloudBackup", false)) {
+                    CloudBackupScheduler.schedule(this, activeProfileId)
+                }
+                console.text = "Cloud backup destination saved for profile " + activeProfileId +
+                    ". The daily backup will run when the server is stopped and a network is available."
+            } catch (e: Exception) {
+                prefs.edit().putBoolean("autoCloudBackup", false).apply()
+                console.text = "Could not save cloud backup destination: " + e.message
+            }
+            return
+        }
         if (requestCode == 11 && resultCode == RESULT_OK && data?.data != null) {
             try {
                 val source = exportPendingFile ?: throw IllegalStateException("No file is waiting to export")
