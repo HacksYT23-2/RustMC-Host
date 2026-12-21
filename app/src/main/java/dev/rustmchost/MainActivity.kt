@@ -2316,7 +2316,7 @@ class MainActivity : Activity() {
         form.addView(architectureCard, LinearLayout.LayoutParams(-1, -2))
         form.addView(TextView(this).apply {
             text = "Android " + deviceInfo.androidRelease + " · API " + deviceInfo.androidApi +
-                "\\nSupported ABIs: " + deviceInfo.supportedAbis.joinToString()
+                "\nSupported ABIs: " + deviceInfo.supportedAbis.joinToString()
             textSize = 11f
             setTextColor(Color.rgb(170, 180, 196))
             setPadding(dp(2), dp(8), dp(2), 0)
