@@ -33,14 +33,23 @@ internal fun MainActivity.importBackupAsNewProfile(backup: File) {
     val software = Spinner(this).apply {
         adapter = ArrayAdapter(this@importBackupAsNewProfile, android.R.layout.simple_spinner_dropdown_item, softwareOptions)
     }
-    val javaOptions = RuntimeInstaller.selectableMajors(this, javaMajor)
+    val recommendedJava = JavaRuntimeSupport.recommendedMajor(gameVersion.text.toString()) ?: javaMajor
+    val selectedJavaMajor = maxOf(javaMajor, recommendedJava)
+    val javaOptions = RuntimeInstaller.selectableMajors(this, selectedJavaMajor)
     val java = Spinner(this).apply {
         adapter = ArrayAdapter(
             this@importBackupAsNewProfile,
             android.R.layout.simple_spinner_dropdown_item,
-            javaOptions.map { major -> if (major == 22) "Java 22 · manual" else "Java $major" }
+            javaOptions.map { major ->
+                when {
+                    major == 22 -> "Java 22 · manual"
+                    !RuntimeInstaller.isDownloadableOn(this@importBackupAsNewProfile, major) ->
+                        "Java $major · no package for ${RuntimeInstaller.runtimeArch(this@importBackupAsNewProfile)}"
+                    else -> "Java $major"
+                }
+            }
         )
-        setSelection(javaOptions.indexOf(javaMajor).coerceAtLeast(0))
+        setSelection(javaOptions.indexOf(selectedJavaMajor).coerceAtLeast(0))
     }
     form.addView(TextView(this).apply { text = "PROFILE NAME"; setTextColor(Color.LTGRAY) })
     form.addView(name)
