@@ -65,7 +65,7 @@ Android app for downloading, importing, configuring, and running Minecraft Java 
 
 ## Scheduled server tasks
 
-- Create per-profile recurring console commands with a 1, 2, 4, 6, 12 or 24 hour interval. Examples include `save-all flush` and scheduled `say` announcements.
+- Create per-profile recurring console commands with a 1, 2, 4, 6, 12 or 24 hour interval. Examples include `save-all flush`, scheduled `say` announcements and the special `restart` action, which announces, saves, stops and relaunches the active server.
 - Android WorkManager runs the scheduler in the background and may defer execution for battery and system policy reasons. It is not an exact-time scheduler.
 - A task is queued only when its server is already running. RustMC Host never starts a stopped server just to execute a scheduled command.
 - Queued commands are delivered by the server service on its next monitor cycle. Task history is written to a per-profile log.
