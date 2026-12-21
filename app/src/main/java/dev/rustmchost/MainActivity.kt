@@ -2500,16 +2500,15 @@ class MainActivity : Activity() {
         val xmx = field("Maximum heap (e.g. 2G, 4G)", heap)
         val javaOptions = field("Extra JVM flags (space-separated)", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
         val javaMajors = RuntimeInstaller.selectableMajors(this, javaMajor)
-        val javaPicker = spinner(
-            javaMajors.map { major ->
-                when {
-                    major == 22 -> "Java 22 · manual"
-                    !RuntimeInstaller.isDownloadableOn(this, major) -> "Java $major · no package for $ {RuntimeInstaller.runtimeArch(this)}"
-                    else -> "Java $major"
-                }
-            },
-            javaMajors.firstOrNull { it == javaMajor }?.let { label -> "Java $label" } ?: "Java $javaMajor"
-        )
+        val javaLabels = javaMajors.map { major ->
+            when {
+                major == 22 -> "Java 22 · manual"
+                !RuntimeInstaller.isDownloadableOn(this, major) -> "Java $major · no package for ${RuntimeInstaller.runtimeArch(this)}"
+                else -> "Java $major"
+            }
+        }
+        val selectedJavaIndex = javaMajors.indexOf(javaMajor).coerceAtLeast(0)
+        val javaPicker = spinner(javaLabels, javaLabels[selectedJavaIndex])
         val presetPicker = spinner(
             listOf("Custom JVM settings", "Low-memory · 1 GB max", "Balanced · 2 GB max", "Performance · 3 GB max"),
             prefs.getString("jvmPreset", "Custom JVM settings") ?: "Custom JVM settings"
