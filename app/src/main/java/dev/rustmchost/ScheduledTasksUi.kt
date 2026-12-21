@@ -78,7 +78,7 @@ internal fun MainActivity.showAddScheduledTaskDialog() {
         setHintTextColor(Color.LTGRAY)
     }
     val command = EditText(this).apply {
-        hint = "Minecraft command (example: save-all flush)"
+        hint = "Minecraft command or restart"
         setSingleLine(true)
         setTextColor(Color.WHITE)
         setHintTextColor(Color.LTGRAY)
@@ -114,7 +114,7 @@ internal fun MainActivity.showAddScheduledTaskDialog() {
         })
         addView(interval)
         addView(TextView(this@showAddScheduledTaskDialog).apply {
-            text = "Commands run with the server console's permissions. Only create commands you trust. Android may delay background work; this is not an exact-time scheduler."
+            text = "Commands run with the server console's permissions. Use the special command 'restart' to announce, save, stop and relaunch the active server. Only create commands you trust. Android may delay background work; this is not an exact-time scheduler."
             textSize = 11f
             setTextColor(Color.rgb(170, 180, 196))
             setPadding(0, dp(12), 0, 0)
