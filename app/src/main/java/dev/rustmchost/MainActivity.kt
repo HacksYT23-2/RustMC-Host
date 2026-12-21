@@ -342,38 +342,91 @@ class MainActivity : Activity() {
 
 
     private fun checkForAppUpdate() {
-        AlertDialog.Builder(this).setTitle("App updates")
-            .setMessage("Checking GitHub Releases…").setPositiveButton("Close", null).show()
+        val progress = AlertDialog.Builder(this)
+            .setTitle("App updates")
+            .setMessage("Checking GitHub Releases…")
+            .setCancelable(false)
+            .create()
+        progress.show()
+
         Thread {
+            var title = "RustMC Host is up to date"
+            var message = ""
+            var actionLabel = "Open releases"
+            var releaseUrl = "https://github.com/HacksYT23-2/RustMC-Host/releases"
+            var updateAvailable = false
+            var failed = false
+
             try {
                 val url = java.net.URL("https://api.github.com/repos/HacksYT23-2/RustMC-Host/releases/latest")
                 val connection = url.openConnection() as java.net.HttpURLConnection
                 connection.connectTimeout = 10000
                 connection.readTimeout = 10000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                connection.setRequestProperty("User-Agent", "RustMC-Host-Android")
+
+                val responseCode = connection.responseCode
+                if (responseCode == java.net.HttpURLConnection.HTTP_NOT_FOUND) {
+                    title = "No releases published yet"
+                    message = "There isn't a published GitHub release to check yet. Check again after a release is published."
+                } else if (responseCode !in 200..299) {
+                    throw java.io.IOException("GitHub returned HTTP $responseCode")
+                } else {
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val json = org.json.JSONObject(body)
+                    val tag = json.optString("tag_name", "").removePrefix("v")
+                    val notes = json.optString("body", "No release notes provided.").take(1200)
+                    releaseUrl = json.optString("html_url", releaseUrl)
+                    updateAvailable = tag.isNotBlank() && isVersionNewer(tag, BuildConfig.VERSION_NAME)
+                    title = if (updateAvailable) "Update available: $tag" else "RustMC Host is up to date"
+                    message = if (tag.isBlank()) {
+                        "GitHub returned a release without a version tag."
+                    } else {
+                        "Installed: ${BuildConfig.VERSION_NAME}\nLatest: $tag\n\n$notes"
+                    }
+                    actionLabel = if (updateAvailable) "View update" else "Open releases"
+                }
                 connection.disconnect()
-                val json = org.json.JSONObject(body)
-                val tag = json.optString("tag_name", "").removePrefix("v")
-                val notes = json.optString("body", "No release notes provided.").take(1200)
-                val htmlUrl = json.optString("html_url", "https://github.com/HacksYT23-2/RustMC-Host/releases")
-                val current = BuildConfig.VERSION_NAME.removeSuffix("-beta.1")
-                val newer = tag.isNotBlank() && tag != BuildConfig.VERSION_NAME && tag != current
-                runOnUiThread {
-                    AlertDialog.Builder(this).setTitle(if (newer) "Update available: $tag" else "RustMC Host is up to date")
-                        .setMessage(if (newer) "Installed: ${BuildConfig.VERSION_NAME}\nLatest: $tag\n\n$notes" else "Installed version: ${BuildConfig.VERSION_NAME}\nLatest release: $tag\n\n$notes")
-                        .setPositiveButton(if (newer) "View update" else "Open releases") { _, _ ->
-                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(htmlUrl)))
-                        }.setNegativeButton("Close", null).show()
-                }
             } catch (e: Exception) {
-                runOnUiThread {
-                    AlertDialog.Builder(this).setTitle("Update check failed")
-                        .setMessage("Couldn't reach GitHub Releases. Check your internet connection and try again.\n\n${e.message}")
-                        .setPositiveButton("OK", null).show()
+                failed = true
+                title = "Update check failed"
+                message = "Couldn't reach GitHub Releases. Check your internet connection and try again.\n\n${e.message ?: "Unknown error"}"
+            }
+
+            runOnUiThread {
+                progress.dismiss()
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(message)
+                if (failed) {
+                    dialog.setPositiveButton("OK", null)
+                } else {
+                    dialog.setPositiveButton(actionLabel) { _, _ ->
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(releaseUrl)))
+                    }
+                    dialog.setNegativeButton("Close", null)
                 }
+                dialog.show()
             }
         }.start()
+    }
+
+    private fun isVersionNewer(latest: String, installed: String): Boolean {
+        fun parseVersion(value: String): Pair<List<Int>, Boolean>? {
+            val pieces = value.removePrefix("v").split("-", limit = 2)
+            val numbers = pieces[0].split(".").map { it.toIntOrNull() ?: return null }
+            return Pair(numbers, pieces.size == 1)
+        }
+
+        val remote = parseVersion(latest) ?: return false
+        val local = parseVersion(installed) ?: return false
+        for (index in 0 until maxOf(remote.first.size, local.first.size)) {
+            val remotePart = remote.first.getOrElse(index) { 0 }
+            val localPart = local.first.getOrElse(index) { 0 }
+            if (remotePart != localPart) return remotePart > localPart
+        }
+        // A stable release outranks a beta with the same numeric version.
+        return remote.second && !local.second
     }
 
     private fun profileRuntimeState(profileId: String): String {
