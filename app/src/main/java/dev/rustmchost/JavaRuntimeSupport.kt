@@ -33,9 +33,10 @@ object JavaRuntimeSupport {
         val downloadable = downloadableMajorsOn(architecture).toSet()
         // Keep every known major visible so a user can select a manually supplied
         // runtime even when HostCraft does not publish an archive for this ABI.
-        return supportedMajors.filter {
-            it in downloadable || it in manualOnlyMajors || it == 25 || it == selectedMajor
-        }
+        return (supportedMajors + (selectedMajor?.let { listOf(it) } ?: emptyList()))
+            .distinct()
+            .filter { it in downloadable || it in manualOnlyMajors || it == selectedMajor }
+            .sorted()
     }
 
     fun recommendedMajor(minecraftVersion: String): Int? {
