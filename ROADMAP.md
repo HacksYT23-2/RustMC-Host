@@ -23,7 +23,7 @@ This roadmap separates features that already exist in the app, features being ad
 - Include Java 8's architecture-specific native library directory when running `java -version`, launching servers and running Forge's installer.
 - Verify actual Java executable version before selecting/launching it, and transactionally restore a previous runtime if a replacement fails.
 - Enforce minimum Java major at server start, including server manager and background service launch paths.
-- Unit-test the supported Minecraft version-to-Java mapping and HostCraft package matrix.
+- Unit-test the supported Minecraft version-to-Java mapping and HostCraft package matrix in Android CI before APK packaging.
 
 HostCraft currently publishes Java 8/17/21 for ARM32, ARM64, x86 and x86_64; Java 25 for ARM32, ARM64 and x86_64; no Java 22 archive is published (manual runtime only). Java 25 x86 remains unavailable.
 
