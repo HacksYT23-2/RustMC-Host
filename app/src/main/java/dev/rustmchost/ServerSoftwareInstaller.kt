@@ -88,6 +88,42 @@ object ServerSoftwareInstaller {
         }
     }
 
+    private fun paperSupportedVersions(): Set<String> {
+        val root = JSONObject(getText("$PAPER_API/projects/paper/versions"))
+        val groups = root.optJSONObject("versions")
+            ?: throw IllegalStateException("PaperMC version catalog has no versions field")
+        val supported = linkedSetOf<String>()
+        val keys = groups.keys()
+        while (keys.hasNext()) {
+            val group = groups.optJSONArray(keys.next()) ?: continue
+            for (index in 0 until group.length()) {
+                val item = group.optJSONObject(index)
+                val id = item?.optJSONObject("version")?.optString("id")
+                    ?: item?.optString("id")
+                    ?: group.optString(index)
+                if (id.isNotBlank() && id != "null") supported.add(id)
+            }
+        }
+        if (supported.isEmpty()) throw IllegalStateException("PaperMC returned an empty version catalog")
+        return supported
+    }
+
+    private fun requirePaperVersionAvailable(version: String) {
+        val supported = paperSupportedVersions()
+        if (version in supported) return
+        if (version == "1.8.9") {
+            throw IllegalStateException(
+                "PaperMC does not publish a Paper server build for Minecraft 1.8.9. " +
+                    "The legacy Paper archive contains 1.8.8, not 1.8.9. " +
+                    "Choose Paper 1.8.8 if that version suits your server, or use Vanilla/another provider for 1.8.9."
+            )
+        }
+        throw IllegalStateException(
+            "PaperMC does not list Minecraft " + version + " as a supported Paper build version. " +
+                "Use Browse all Minecraft versions to select a version published by Paper."
+        )
+    }
+
     private fun isValidJar(file: File): Boolean {
         if (!file.isFile || file.length() < 4L) return false
         return try {
@@ -261,6 +297,8 @@ object ServerSoftwareInstaller {
                 return Result(software, version)
             }
             "PAPER" -> {
+                progress("Checking whether PaperMC publishes a build for " + version + "…")
+                requirePaperVersionAvailable(version)
                 progress("Looking up Paper builds for " + version + "…")
                 val encodedVersion = encodePathSegment(version)
                 val builds = getArray("$PAPER_API/projects/paper/versions/$encodedVersion/builds", "PaperMC")
