@@ -43,16 +43,36 @@ object RuntimeInstaller {
     fun deviceInfo(context: Context): DeviceRuntimeInfo {
         val abis = android.os.Build.SUPPORTED_ABIS?.toList().orEmpty()
         val nativeDir = context.applicationInfo.nativeLibraryDir.orEmpty()
-        val architecture = when {
-            abis.any { it == "x86_64" } || nativeDir.contains("x86_64") -> "x86_64"
-            abis.any { it == "x86" } || (nativeDir.contains("/x86") && !nativeDir.contains("x86_64")) -> "x86"
-            abis.any { it == "arm64-v8a" } || nativeDir.contains("arm64") -> "aarch64"
-            abis.any { it == "armeabi-v7a" || it == "armeabi" } || nativeDir.contains("/arm") -> "arm"
-            else -> throw IllegalStateException(
-                "Unsupported Android CPU ABI. Android reports: " +
-                    (abis.joinToString().ifBlank { "no supported ABIs" }) +
-                    "; nativeLibraryDir=$nativeDir"
-            )
+        val normalizedNativeDir = nativeDir.lowercase().replace('\\', '/').trimEnd('/')
+        val nativeAbi = normalizedNativeDir.substringAfterLast('/')
+
+        // Match the Java executable to the ABI Android selected for this installed app.
+        // A 64-bit-capable SoC can still run a 32-bit Android userspace or app process.
+        val architecture = when (nativeAbi) {
+            "arm64", "arm64-v8a", "aarch64" -> "aarch64"
+            "arm", "armeabi", "armeabi-v7a" -> "arm"
+            "x86_64", "amd64" -> "x86_64"
+            "x86", "i686", "i386" -> "x86"
+            else -> {
+                val processIs64Bit = android.os.Process.is64Bit()
+                val selectedAbi = if (processIs64Bit) {
+                    abis.firstOrNull { it == "arm64-v8a" || it == "x86_64" }
+                } else {
+                    abis.firstOrNull { it == "armeabi-v7a" || it == "armeabi" || it == "x86" }
+                }
+                when (selectedAbi) {
+                    "arm64-v8a" -> "aarch64"
+                    "armeabi-v7a", "armeabi" -> "arm"
+                    "x86_64" -> "x86_64"
+                    "x86" -> "x86"
+                    else -> throw IllegalStateException(
+                        "Could not determine the installed app's runtime ABI. " +
+                            "Process 64-bit: $processIs64Bit; Android supported ABIs: " +
+                            (abis.joinToString().ifBlank { "none" }) +
+                            "; nativeLibraryDir=$nativeDir"
+                    )
+                }
+            }
         }
         return DeviceRuntimeInfo(
             architecture = architecture,
