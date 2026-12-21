@@ -589,8 +589,19 @@ class MainActivity : Activity() {
             console.text = "Profile " + profileId + " has no server JAR. Download software or import a JAR first."
             return
         }
+        val gameVersion = profilePrefs.getString("version", "1.21.4") ?: "1.21.4"
+        val requiredJava = recommendedJavaMajor(gameVersion)
+        if (requiredJava != null && javaMajor < requiredJava) {
+            console.text = "Profile " + profileId + " runs Minecraft " + gameVersion +
+                " and needs Java " + requiredJava + " or newer. Selected Java: " + javaMajor
+            return
+        }
         if (!runtime.isFile || !runtime.canExecute()) {
-            console.text = "Java " + javaMajor + " is not installed for profile " + profileId
+            console.text = if (requiredJava != null && !RuntimeInstaller.isDownloadableOn(this, javaMajor)) {
+                JavaRuntimeSupport.unavailablePackageMessage(javaMajor, RuntimeInstaller.runtimeArch(this))
+            } else {
+                "Java " + javaMajor + " is not installed or executable for profile " + profileId
+            }
             return
         }
         if (!eulaAccepted) {
@@ -834,27 +845,43 @@ class MainActivity : Activity() {
                 val type = kinds[picker.selectedItemPosition].uppercase()
                 val gameVersion = mcVersion.text.toString().trim()
                 if (gameVersion.isBlank()) { console.text = "Enter a Minecraft version."; return@setPositiveButton }
-                val javaPath = RuntimeInstaller.runtimePath(this, javaMajor)
-                if (type == "FORGE" && !javaPath.exists()) {
-                    console.text = "Install Java $javaMajor first. Forge installation runs its installer using this runtime."
-                    return@setPositiveButton
-                }
+                val requiredJava = recommendedJavaMajor(gameVersion) ?: javaMajor
+                val runtimeMajor = if (javaMajor < requiredJava) requiredJava else javaMajor
+                val javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
                 status.text = "● INSTALLING $type"
-                console.text = "Preparing $type $gameVersion…"
+                console.text = "Preparing $type $gameVersion and Java $runtimeMajor…"
                 Thread {
                     try {
+                        if (!javaPath.isFile || !javaPath.canExecute()) {
+                            if (!RuntimeInstaller.isDownloadableOn(this, runtimeMajor)) {
+                                throw IllegalStateException(
+                                    JavaRuntimeSupport.unavailablePackageMessage(
+                                        runtimeMajor, RuntimeInstaller.runtimeArch(this)
+                                    )
+                                )
+                            }
+                            RuntimeInstaller.install(this, runtimeMajor) { message ->
+                                runOnUiThread { console.text = message }
+                            }
+                        } else {
+                            RuntimeInstaller.verifyInstalledRuntime(this, runtimeMajor) { message ->
+                                runOnUiThread { console.text = message }
+                            }
+                        }
                         val result = ServerSoftwareInstaller.install(
                             this, type, gameVersion, forgeBuild.text.toString().trim(),
                             serverDir, if (type == "FORGE") javaPath else null
                         ) { message -> runOnUiThread { console.text = message } }
                         runOnUiThread {
                             version = result.minecraftVersion
+                            javaMajor = runtimeMajor
                             prefs.edit().putString("software", result.software)
-                                .putString("forgeId", result.forgeId ?: "").putString("version", version).apply()
+                                .putString("forgeId", result.forgeId ?: "").putString("version", version)
+                                .putInt("javaMajor", runtimeMajor).apply()
                             writeProperties()
                             status.text = "● $type INSTALLED"
                             refreshProfile()
-                            console.text = "$type $version installed in ${serverDir.absolutePath}"
+                            console.text = "$type $version installed with Java $runtimeMajor in ${serverDir.absolutePath}"
                         }
                     } catch (e: Exception) {
                         runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Server software error: ${e.message}" }
@@ -2886,6 +2913,12 @@ class MainActivity : Activity() {
         val requiredJava = recommendedJavaMajor(version)
         if (requiredJava != null && javaMajor < requiredJava) {
             console.text = "Minecraft $version requires Java $requiredJava or newer. This profile is set to Java $javaMajor. Open Java runtimes and install/select Java $requiredJava before starting."
+            return
+        }
+        if (requiredJava != null && javaMajor == requiredJava &&
+            !RuntimeInstaller.isDownloadableOn(this, requiredJava) &&
+            !RuntimeInstaller.runtimePath(this, requiredJava).let { it.isFile && it.canExecute() }) {
+            console.text = JavaRuntimeSupport.unavailablePackageMessage(requiredJava, RuntimeInstaller.runtimeArch(this))
             return
         }
         if (!RuntimeInstaller.runtimePath(this, javaMajor).let { it.isFile && it.canExecute() }) {
