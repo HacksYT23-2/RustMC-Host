@@ -3,7 +3,6 @@ package dev.rustmchost
 import android.app.AlertDialog
 import android.graphics.Color
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -66,11 +65,8 @@ internal fun MainActivity.openScheduledTasks() {
             .show()
     }
 
-    fun placeholder() = Unit
     showList()
 }
-
-private fun MainActivity.showAddScheduledTask() = Unit
 
 internal fun MainActivity.showAddScheduledTaskDialog() {
     val density = resources.displayMetrics.density
