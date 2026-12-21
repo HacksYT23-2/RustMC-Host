@@ -25,7 +25,8 @@ object ModrinthClient {
         val loaders: List<String>,
         val fileName: String,
         val downloadUrl: String,
-        val size: Long
+        val size: Long,
+        val sha1: String? = null
     )
 
     private const val API = "https://api.modrinth.com/v2"
@@ -103,7 +104,9 @@ object ModrinthClient {
                     loaders = loaders,
                     fileName = primary.optString("filename"),
                     downloadUrl = primary.optString("url"),
-                    size = primary.optLong("size")
+                    size = primary.optLong("size"),
+                    sha1 = primary.optJSONObject("hashes")?.optString("sha1")
+                        ?.takeIf { it.matches(Regex("[0-9a-fA-F]{40}")) }
                 )
             )
         }
@@ -132,6 +135,7 @@ object ModrinthClient {
             val declared = connection.contentLengthLong
             if (declared > 250L * 1024 * 1024) throw IllegalStateException("Download is larger than the 250 MB safety limit")
             var total = 0L
+            val digest = java.security.MessageDigest.getInstance("SHA-1")
             connection.inputStream.use { input ->
                 FileOutputStream(partial).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -139,12 +143,20 @@ object ModrinthClient {
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
+                        digest.update(buffer, 0, count)
                         if (total > 250L * 1024 * 1024) throw IllegalStateException("Download exceeded the 250 MB safety limit")
                         output.write(buffer, 0, count)
                     }
                 }
             }
             if (total == 0L) throw IllegalStateException("Downloaded file was empty")
+            if (version.size > 0L && total != version.size) {
+                throw IllegalStateException("Downloaded file size mismatch: expected ${version.size} bytes, received $total")
+            }
+            val actualSha1 = digest.digest().joinToString("") { "%02x".format(it) }
+            if (version.sha1 != null && !actualSha1.equals(version.sha1, true)) {
+                throw IllegalStateException("Modrinth SHA-1 verification failed; the downloaded file was discarded")
+            }
             if (destination.exists()) throw IllegalStateException("A file named $filename is already installed")
             if (!partial.renameTo(destination)) throw IllegalStateException("Could not move downloaded file into place")
             return destination
