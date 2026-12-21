@@ -451,6 +451,7 @@ object RuntimeInstaller {
         return result
     }
 
+    private fun verifyRuntime(context: Context, java: File, major: Int, progress: (String) -> Unit) {
         progress("Testing Java $major executable, version and Android linker…")
         val runtimeHome = java.parentFile?.parentFile
             ?: throw IllegalStateException("Cannot determine Java runtime home")
