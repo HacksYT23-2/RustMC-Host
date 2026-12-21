@@ -123,8 +123,26 @@ class MinecraftServerService : Service() {
             } else if (!jar.exists()) {
                 throw IllegalStateException("Server JAR missing; download or import server software")
             }
-            if (!java.exists()) throw IllegalStateException("Install Java " + config.javaMajor + " runtime first")
-            if (!java.isFile || !java.canExecute()) throw IllegalStateException("Java binary is not executable: " + java.absolutePath)
+            if (!java.isFile || !java.canExecute()) {
+                throw IllegalStateException(
+                    "Java " + config.javaMajor + " runtime is missing or not executable: " + java.absolutePath
+                )
+            }
+            val profileVersion = getSharedPreferences("profile_$profileId", MODE_PRIVATE)
+                .getString("version", "") ?: ""
+            val requiredJava = JavaRuntimeSupport.recommendedMajor(profileVersion)
+            if (requiredJava != null && config.javaMajor < requiredJava) {
+                throw IllegalStateException(
+                    "Minecraft " + profileVersion + " requires Java " + requiredJava +
+                        " or newer; this profile selected Java " + config.javaMajor
+                )
+            }
+            val runtimeCheckLines = mutableListOf<String>()
+            RuntimeInstaller.verifyInstalledRuntime(this, config.javaMajor) { runtimeCheckLines.add(it) }
+            if (runtimeCheckLines.isNotEmpty()) {
+                logFile.parentFile?.mkdirs()
+                logFile.appendText("[Host] Java runtime validation: " + runtimeCheckLines.joinToString(" | ") + "\\n")
+            }
 
             val extraFlags = config.jvmFlags.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             val args = mutableListOf(java.absolutePath, "-Xms" + config.xms, "-Xmx" + config.heap, "-Djava.awt.headless=true")
