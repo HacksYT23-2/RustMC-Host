@@ -113,7 +113,6 @@ class MinecraftServerService : Service() {
         val logFile = File(base, "server.log")
         val runningMarker = File(base, ".rustmc-host-running")
         try {
-            val java = RuntimeInstaller.runtimePath(this, config.javaMajor)
             val jar = File(base, "server.jar")
             val forgeArgs = File(base, "libraries/net/minecraftforge/forge/" + config.forgeId + "/unix_args.txt")
             if (config.software == "FORGE") {
