@@ -2,6 +2,7 @@ package dev.rustmchost
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,15 +25,15 @@ class JavaRuntimeSupportTest {
             "27.0" to 25
         )
         cases.forEach { (version, expectedMajor) ->
-            assertEquals("Minecraft $version", expectedMajor, JavaRuntimeSupport.recommendedMajor(version))
+            assertEquals("Minecraft $version", expectedMajor, JavaRuntimeSupport.recommendedMajor(version) ?: -1)
         }
     }
 
     @Test
     fun unknownVersionDoesNotGuessAJavaMajor() {
-        assertEquals(null, JavaRuntimeSupport.recommendedMajor("snapshot-26w01a"))
-        assertEquals(null, JavaRuntimeSupport.recommendedMajor("not-a-version"))
-        assertEquals(null, JavaRuntimeSupport.recommendedMajor(""))
+        assertNull(JavaRuntimeSupport.recommendedMajor("snapshot-26w01a"))
+        assertNull(JavaRuntimeSupport.recommendedMajor("not-a-version"))
+        assertNull(JavaRuntimeSupport.recommendedMajor(""))
     }
 
     @Test
