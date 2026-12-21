@@ -275,8 +275,13 @@ class MainActivity : Activity() {
         val networkRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(networkRow,
             actionButton("Network / NAT test") { showNetworkDiagnostics() },
-            actionButton("Profile migration") { showBackupManager() })
+            actionButton("Mod rollback") { openModRollbackManager() })
         page.addView(networkRow)
+        val migrationRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(migrationRow,
+            actionButton("Backups & cloud sync") { showBackupManager() },
+            actionButton("Profile migration") { browseProfileBackups() })
+        page.addView(migrationRow)
 
         page.addView(section("Power"))
         val powerRow = row()
