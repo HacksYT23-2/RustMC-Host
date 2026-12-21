@@ -5,6 +5,9 @@ android {
     ndkVersion bundledNdkVersion
     namespace 'dev.rustmchost'
     compileSdk 35
+    buildFeatures {
+        buildConfig true
+    }
     defaultConfig {
         applicationId 'dev.rustmchost'
         minSdk 26
