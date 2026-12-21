@@ -9,8 +9,8 @@ android {
         applicationId 'dev.rustmchost'
         minSdk 26
         targetSdk 28  // must stay <=28: Android 10+ blocks exec() from app storage for newer targets
-        versionCode 7
-        versionName '0.4.2-beta.1'
+        versionCode 8
+        versionName '0.4.3-beta.1'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
