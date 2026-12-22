@@ -258,7 +258,7 @@ object ServerSoftwareInstaller {
     private fun resolveForgeBuild(minecraftVersion: String): String {
         val metadata = getText(FORGE_MAVEN_METADATA)
         val pattern = Regex(
-            """<version>\\s*${Regex.escape(minecraftVersion)}-([^<\\s]+)\\s*</version>"""
+            """<version>\s*${Regex.escape(minecraftVersion)}-([^<\s]+)\s*</version>"""
         )
         val builds = pattern.findAll(metadata)
             .map { it.groupValues[1].trim() }
