@@ -89,7 +89,7 @@ object ServerSoftwareInstaller {
     }
 
     private fun paperSupportedVersions(): Set<String> {
-        val root = JSONObject(getText("$PAPER_API/projects/paper/versions"))
+        val root = JSONObject(getText("$PAPER_API/projects/paper"))
         val groups = root.optJSONObject("versions")
             ?: throw IllegalStateException("PaperMC version catalog has no versions field")
         val supported = linkedSetOf<String>()
@@ -363,9 +363,9 @@ object ServerSoftwareInstaller {
                 download(installerUrl, installer, progress)
                 progress("Running Forge server installer. This may take a while…")
                 val installLog = File(serverDirectory, "forge-install.log")
-                val processBuilder = ProcessBuilder(javaBinary.absolutePath, "-jar", installer.absolutePath, "--installServer")
-                    .directory(serverDirectory).redirectErrorStream(true)
-                RuntimeInstaller.configureProcessEnvironment(context, javaBinary, processBuilder)
+                val processBuilder = RuntimeInstaller.javaProcessBuilder(
+                    context, javaBinary, listOf("-jar", installer.absolutePath, "--installServer"), serverDirectory
+                )
                 val process = processBuilder.start()
                 val output = java.util.concurrent.atomic.AtomicReference("")
                 val reader = Thread {
