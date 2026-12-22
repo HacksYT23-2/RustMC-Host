@@ -8,6 +8,12 @@ import org.junit.Test
 
 class JavaRuntimeSupportTest {
     @Test
+    fun downloadedJavaUsesTheAndroidSystemLinkerForBothProcessWidths() {
+        assertEquals("/system/bin/linker", RuntimeInstaller.javaLinkerPath(false))
+        assertEquals("/system/bin/linker64", RuntimeInstaller.javaLinkerPath(true))
+    }
+
+    @Test
     fun minecraftReleaseRangesMapToCompatibleBundledJava() {
         val cases = mapOf(
             "1.8.9" to 8,
