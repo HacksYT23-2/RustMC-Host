@@ -23,7 +23,7 @@ internal fun MainActivity.downloadServerSoftware() {
         setSingleLine(true)
     }
     val forgeBuild = EditText(this).apply {
-        hint = "Forge build (e.g. 47.4.0, Forge only)"
+        hint = "Forge build (optional, auto-detect latest)"
         setSingleLine(true)
     }
     val browseVersions = Button(this).apply {
@@ -54,24 +54,23 @@ internal fun MainActivity.downloadServerSoftware() {
             val gameVersion = mcVersion.text.toString().trim()
             if (gameVersion.isBlank()) { console.text = "Enter a Minecraft version."; return@setPositiveButton }
             val requiredJava = JavaRuntimeSupport.recommendedMajor(gameVersion) ?: javaMajor
-            val runtimeMajor = if (javaMajor < requiredJava) requiredJava else javaMajor
-            val javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
+            val runtimeMajor = if (type == "FORGE" && javaMajor < requiredJava) requiredJava else javaMajor
+            var javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
             status.text = "● INSTALLING $type"
-            console.text = "Preparing $type $gameVersion and Java $runtimeMajor…"
+            console.text = if (type == "FORGE") {
+                "Preparing Forge $gameVersion and Java $runtimeMajor…"
+            } else {
+                "Preparing $type $gameVersion…"
+            }
             Thread {
                 try {
-                    if (!javaPath.isFile || !javaPath.canExecute()) {
-                        if (!RuntimeInstaller.isDownloadableOn(this, runtimeMajor)) {
-                            throw IllegalStateException(
-                                JavaRuntimeSupport.unavailablePackageMessage(runtimeMajor, RuntimeInstaller.runtimeArch(this))
-                            )
-                        }
+                    if (type == "FORGE") {
                         RuntimeInstaller.install(this, runtimeMajor) { message ->
                             runOnUiThread { console.text = message }
                         }
-                    } else {
-                        RuntimeInstaller.verifyInstalledRuntime(this, runtimeMajor) { message ->
-                            runOnUiThread { console.text = message }
+                        javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
+                        if (!javaPath.isFile || !javaPath.canRead()) {
+                            throw IllegalStateException("Java $runtimeMajor runtime is missing or unreadable after installation.")
                         }
                     }
                     val result = ServerSoftwareInstaller.install(
