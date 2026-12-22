@@ -126,24 +126,15 @@ class MinecraftServerService : Service() {
                 .getString("version", "") ?: ""
             val requiredJava = JavaRuntimeSupport.recommendedMajor(profileVersion)
             val runtimeMajor = maxOf(config.javaMajor, requiredJava ?: config.javaMajor)
-            var java = RuntimeInstaller.runtimePath(this, runtimeMajor)
             val runtimeCheckLines = mutableListOf<String>()
-            if (!java.isFile || !java.canExecute()) {
-                if (!RuntimeInstaller.isDownloadableOn(this, runtimeMajor)) {
-                    throw IllegalStateException(
-                        JavaRuntimeSupport.unavailablePackageMessage(runtimeMajor, RuntimeInstaller.runtimeArch(this))
-                    )
-                }
-                runtimeCheckLines += "Preparing Java $runtimeMajor for Minecraft $profileVersion…"
-                RuntimeInstaller.install(this, runtimeMajor) { runtimeCheckLines.add(it) }
-                java = RuntimeInstaller.runtimePath(this, runtimeMajor)
-            }
-            if (!java.isFile || !java.canExecute()) {
+            runtimeCheckLines += "Checking or repairing Java $runtimeMajor for Minecraft $profileVersion…"
+            RuntimeInstaller.install(this, runtimeMajor) { runtimeCheckLines.add(it) }
+            val java = RuntimeInstaller.runtimePath(this, runtimeMajor)
+            if (!java.isFile || !java.canRead()) {
                 throw IllegalStateException(
-                    "Java $runtimeMajor runtime is missing or not executable after installation: " + java.absolutePath
+                    "Java $runtimeMajor runtime is missing or unreadable after installation: " + java.absolutePath
                 )
             }
-            RuntimeInstaller.verifyInstalledRuntime(this, runtimeMajor) { runtimeCheckLines.add(it) }
             if (runtimeMajor != config.javaMajor) {
                 getSharedPreferences("profile_$profileId", MODE_PRIVATE).edit()
                     .putInt("javaMajor", runtimeMajor).apply()
@@ -170,7 +161,7 @@ class MinecraftServerService : Service() {
                     "\n[Host] JVM args: " + args.drop(1).joinToString(" ") +
                     "\n[Host] Working directory: " + base.absolutePath + "\n"
             )
-            val builder = ProcessBuilder(args).directory(base).redirectErrorStream(true)
+            val builder = RuntimeInstaller.javaProcessBuilder(this, java, args.drop(1), base)
             val nativeLibraryDir = applicationInfo.nativeLibraryDir
             val libcxxRuntime = File(nativeLibraryDir, "libc++_shared.so")
             if (!libcxxRuntime.isFile) {
