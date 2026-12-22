@@ -149,6 +149,36 @@ object RuntimeInstaller {
             .filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
     }
 
+    /** Android 10+ blocks direct execve() of downloaded binaries in writable app data.
+     * Launch the system linker (from /system) and pass the JRE binary to it instead.
+     * This is the same W^X-compatible invocation used by Termux on Android.
+     */
+    internal fun javaLinkerPath(is64Bit: Boolean): String =
+        if (is64Bit) "/system/bin/linker64" else "/system/bin/linker"
+
+    fun javaProcessBuilder(
+        context: Context,
+        java: File,
+        arguments: List<String>,
+        workingDirectory: File
+    ): ProcessBuilder {
+        if (!java.isFile || !java.canRead()) {
+            throw IllegalStateException("Java executable is missing or unreadable: ${java.absolutePath}")
+        }
+        val linkerPath = javaLinkerPath(android.os.Process.is64Bit())
+        val linker = File(linkerPath)
+        if (!linker.isFile || !linker.canExecute()) {
+            throw IllegalStateException(
+                "Android system linker is unavailable at $linkerPath; cannot launch the downloaded Java runtime."
+            )
+        }
+        val builder = ProcessBuilder(listOf(linkerPath, java.absolutePath) + arguments)
+            .directory(workingDirectory)
+            .redirectErrorStream(true)
+        configureProcessEnvironment(context, java, builder)
+        return builder
+    }
+
     fun verifyInstalledRuntime(context: Context, major: Int, progress: (String) -> Unit = {}) {
         val java = runtimePath(context, major)
         if (!java.isFile || !java.canExecute()) {
@@ -341,10 +371,7 @@ object RuntimeInstaller {
         progress("Testing Java $major executable, version and Android linker…")
         val runtimeHome = java.parentFile?.parentFile
             ?: throw IllegalStateException("Cannot determine Java runtime home")
-        val builder = ProcessBuilder(java.absolutePath, "-version")
-            .directory(runtimeHome)
-            .redirectErrorStream(true)
-        configureProcessEnvironment(context, java, builder)
+        val builder = javaProcessBuilder(context, java, listOf("-version"), runtimeHome)
 
         val output = AtomicReference("")
         val process = try {
@@ -418,10 +445,7 @@ object RuntimeInstaller {
         if (!java.isFile || !java.canExecute()) {
             throw IllegalStateException("Java executable is missing or not executable: ${java.absolutePath}")
         }
-        val builder = ProcessBuilder(listOf(java.absolutePath) + arguments)
-            .directory(workingDirectory)
-            .redirectErrorStream(true)
-        configureProcessEnvironment(context, java, builder)
+        val builder = javaProcessBuilder(context, java, arguments, workingDirectory)
         val output = AtomicReference("")
         val process = try {
             builder.start()
