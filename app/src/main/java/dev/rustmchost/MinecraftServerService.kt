@@ -170,7 +170,6 @@ class MinecraftServerService : Service() {
                         ". Rebuild/reinstall RustMC Host with the bundled NDK runtime."
                 )
             }
-            RuntimeInstaller.configureProcessEnvironment(this, java, builder)
             val env = builder.environment()
             logFile.appendText("[Host] Java home: " + env["JAVA_HOME"] + "\n")
             logFile.appendText("[Host] Native library path: " + env["LD_LIBRARY_PATH"] + "\n")
