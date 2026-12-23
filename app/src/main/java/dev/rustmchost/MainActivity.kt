@@ -576,7 +576,6 @@ class MainActivity : Activity() {
         val software = profilePrefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val forgeId = profilePrefs.getString("forgeId", "") ?: ""
         val javaMajor = profilePrefs.getInt("javaMajor", 21)
-        val runtime = RuntimeInstaller.runtimePath(this, javaMajor)
         val eulaAccepted = profilePrefs.getBoolean("eula", false)
         val jarFile = File(base, "server.jar")
         val argsFile = File(base, "libraries/net/minecraftforge/forge/" + forgeId + "/unix_args.txt")
@@ -589,21 +588,8 @@ class MainActivity : Activity() {
             console.text = "Profile " + profileId + " has no server JAR. Download software or import a JAR first."
             return
         }
-        val gameVersion = profilePrefs.getString("version", "1.21.4") ?: "1.21.4"
-        val requiredJava = recommendedJavaMajor(gameVersion)
-        if (requiredJava != null && javaMajor < requiredJava) {
-            console.text = "Profile " + profileId + " runs Minecraft " + gameVersion +
-                " and needs Java " + requiredJava + " or newer. Selected Java: " + javaMajor
-            return
-        }
-        if (!runtime.isFile || !runtime.canExecute()) {
-            console.text = if (requiredJava != null && !RuntimeInstaller.isDownloadableOn(this, javaMajor)) {
-                JavaRuntimeSupport.unavailablePackageMessage(javaMajor, RuntimeInstaller.runtimeArch(this))
-            } else {
-                "Java " + javaMajor + " is not installed or executable for profile " + profileId
-            }
-            return
-        }
+        // MinecraftServerService owns Java selection, installation, verification and repair.
+        // Do not reject the start request here: doing so prevents its runtime-repair path from running.
         if (!eulaAccepted) {
             console.text = "Accept the Minecraft EULA in settings for profile " + profileId + " before starting it."
             return
@@ -848,43 +834,53 @@ class MainActivity : Activity() {
                 val requiredJava = recommendedJavaMajor(gameVersion) ?: javaMajor
                 val runtimeMajor = if (javaMajor < requiredJava) requiredJava else javaMajor
                 val javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
+                val requestedForgeBuild = forgeBuild.text.toString().trim()
+                val installProfileId = activeProfileId
+                val installProfilePrefs = getSharedPreferences("profile_$installProfileId", MODE_PRIVATE)
+                val installServerDirectory = File(filesDir, "servers/$installProfileId").apply { mkdirs() }
                 status.text = "● INSTALLING $type"
-                console.text = "Preparing $type $gameVersion and Java $runtimeMajor…"
+                console.text = if (type == "FORGE") {
+                    "Preparing Forge $gameVersion and Java $runtimeMajor…"
+                } else {
+                    "Downloading $type $gameVersion…"
+                }
                 Thread {
                     try {
-                        if (!javaPath.isFile || !javaPath.canExecute()) {
-                            if (!RuntimeInstaller.isDownloadableOn(this, runtimeMajor)) {
-                                throw IllegalStateException(
-                                    JavaRuntimeSupport.unavailablePackageMessage(
-                                        runtimeMajor, RuntimeInstaller.runtimeArch(this)
-                                    )
-                                )
-                            }
+                        // Forge's installer is itself a Java program. The other providers
+                        // deliver a server JAR and must not be blocked by Java setup.
+                        if (type == "FORGE") {
                             RuntimeInstaller.install(this, runtimeMajor) { message ->
-                                runOnUiThread { console.text = message }
-                            }
-                        } else {
-                            RuntimeInstaller.verifyInstalledRuntime(this, runtimeMajor) { message ->
                                 runOnUiThread { console.text = message }
                             }
                         }
                         val result = ServerSoftwareInstaller.install(
-                            this, type, gameVersion, forgeBuild.text.toString().trim(),
-                            serverDir, if (type == "FORGE") javaPath else null
+                            this, type, gameVersion, requestedForgeBuild,
+                            installServerDirectory, if (type == "FORGE") javaPath else null
                         ) { message -> runOnUiThread { console.text = message } }
+                        installProfilePrefs.edit().putString("software", result.software)
+                            .putString("forgeId", result.forgeId ?: "").putString("version", result.minecraftVersion)
+                            .putInt("javaMajor", runtimeMajor).apply()
                         runOnUiThread {
-                            version = result.minecraftVersion
-                            javaMajor = runtimeMajor
-                            prefs.edit().putString("software", result.software)
-                                .putString("forgeId", result.forgeId ?: "").putString("version", version)
-                                .putInt("javaMajor", runtimeMajor).apply()
-                            writeProperties()
-                            status.text = "● $type INSTALLED"
-                            refreshProfile()
-                            console.text = "$type $version installed with Java $runtimeMajor in ${serverDir.absolutePath}"
+                            if (activeProfileId == installProfileId) {
+                                version = result.minecraftVersion
+                                javaMajor = runtimeMajor
+                                writeProperties()
+                                status.text = "● $type INSTALLED"
+                                refreshProfile()
+                                console.text = if (type == "FORGE") {
+                                    "$type ${result.minecraftVersion} installed with verified Java $runtimeMajor in ${installServerDirectory.absolutePath}"
+                                } else {
+                                    "$type ${result.minecraftVersion} downloaded to ${installServerDirectory.absolutePath}. Java $runtimeMajor will be checked or installed when the server starts."
+                                }
+                            }
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Server software error: ${e.message}" }
+                        runOnUiThread {
+                            if (activeProfileId == installProfileId) {
+                                status.text = "● DOWNLOAD FAILED"
+                                console.text = "Server software error: ${e.message}"
+                            }
+                        }
                     }
                 }.start()
             }.show()
