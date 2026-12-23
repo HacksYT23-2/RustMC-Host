@@ -23,7 +23,7 @@ internal fun MainActivity.downloadServerSoftware() {
         setSingleLine(true)
     }
     val forgeBuild = EditText(this).apply {
-        hint = "Forge build (e.g. 47.4.0, Forge only)"
+        hint = "Forge build (optional, auto-detect latest)"
         setSingleLine(true)
     }
     val browseVersions = Button(this).apply {
@@ -53,27 +53,40 @@ internal fun MainActivity.downloadServerSoftware() {
             val type = kinds[picker.selectedItemPosition].uppercase()
             val gameVersion = mcVersion.text.toString().trim()
             if (gameVersion.isBlank()) { console.text = "Enter a Minecraft version."; return@setPositiveButton }
-            val javaPath = RuntimeInstaller.runtimePath(this, javaMajor)
-            if (type == "FORGE" && !javaPath.exists()) {
-                console.text = "Install Java $javaMajor first. Forge installation runs its installer using this runtime."
-                return@setPositiveButton
-            }
+            val requiredJava = JavaRuntimeSupport.recommendedMajor(gameVersion) ?: javaMajor
+            val runtimeMajor = if (type == "FORGE" && javaMajor < requiredJava) requiredJava else javaMajor
+            var javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
             status.text = "● INSTALLING $type"
-            console.text = "Preparing $type $gameVersion…"
+            console.text = if (type == "FORGE") {
+                "Preparing Forge $gameVersion and Java $runtimeMajor…"
+            } else {
+                "Preparing $type $gameVersion…"
+            }
             Thread {
                 try {
+                    if (type == "FORGE") {
+                        RuntimeInstaller.install(this, runtimeMajor) { message ->
+                            runOnUiThread { console.text = message }
+                        }
+                        javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
+                        if (!javaPath.isFile || !javaPath.canRead()) {
+                            throw IllegalStateException("Java $runtimeMajor runtime is missing or unreadable after installation.")
+                        }
+                    }
                     val result = ServerSoftwareInstaller.install(
                         this, type, gameVersion, forgeBuild.text.toString().trim(),
                         serverDir, if (type == "FORGE") javaPath else null
                     ) { message -> runOnUiThread { console.text = message } }
                     runOnUiThread {
                         version = result.minecraftVersion
+                        javaMajor = runtimeMajor
                         prefs.edit().putString("software", result.software)
-                            .putString("forgeId", result.forgeId ?: "").putString("version", version).apply()
+                            .putString("forgeId", result.forgeId ?: "").putString("version", version)
+                            .putInt("javaMajor", runtimeMajor).apply()
                         writeProperties()
                         status.text = "● $type INSTALLED"
                         refreshProfile()
-                        console.text = "$type $version installed in ${serverDir.absolutePath}"
+                        console.text = "$type $version installed with Java $runtimeMajor in ${serverDir.absolutePath}"
                     }
                 } catch (e: Exception) {
                     runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Server software error: ${e.message}" }
@@ -185,7 +198,7 @@ internal fun MainActivity.installRuntime() {
     fun dp(value: Int) = (value * density).toInt()
     val deviceInfo = RuntimeInstaller.deviceInfo(this)
     val architecture = deviceInfo.architecture
-    val majors = RuntimeInstaller.supportedMajors
+    val majors = RuntimeInstaller.selectableMajors(this, javaMajor)
     val form = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18), dp(10), dp(18), dp(8))
@@ -227,7 +240,13 @@ internal fun MainActivity.installRuntime() {
         adapter = ArrayAdapter(
             this@installRuntime,
             android.R.layout.simple_spinner_dropdown_item,
-            majors.map { major -> if (major == 22) "Java 22 · manual runtime" else "Java $major" }
+            majors.map { major ->
+                when {
+                    major == 22 -> "Java 22 · manual runtime"
+                    !RuntimeInstaller.isDownloadableOn(this@installRuntime, major) -> "Java $major · no package for $architecture"
+                    else -> "Java $major"
+                }
+            }
         )
         setSelection(majors.indexOf(javaMajor).coerceAtLeast(0))
     }
@@ -242,8 +261,9 @@ internal fun MainActivity.installRuntime() {
         val java = RuntimeInstaller.runtimePath(this, major)
         val installed = java.isFile && java.canExecute()
         runtimeStatus.text = when {
-            installed -> "● Installed and executable\n${java.absolutePath}"
+            installed -> "● Runtime file exists and is executable\n${java.absolutePath}"
             major == 22 -> "Manual only. Put an Android-compatible Java 22 runtime at:\n${java.parentFile?.parentFile?.absolutePath}"
+            !RuntimeInstaller.isDownloadableOn(this@installRuntime, major) -> JavaRuntimeSupport.unavailablePackageMessage(major, architecture)
             else -> "Not installed. Select Install & select to download Java $major for $architecture."
         }
     }
@@ -265,7 +285,8 @@ internal fun MainActivity.installRuntime() {
     form.addView(picker, LinearLayout.LayoutParams(-1, -2))
     form.addView(runtimeStatus)
     form.addView(TextView(this).apply {
-        text = "Java 22 is available for manually supplied Android-compatible runtimes. Downloadable versions are Java 8, 17, 21 and 25."
+        text = "HostCraft packages: Java " + RuntimeInstaller.downloadableMajorsOn(architecture).joinToString(", ") +
+            ". Java 22 is manual-only. Java 25 is not published for 32-bit x86."
         textSize = 11f
         setTextColor(Color.rgb(145, 155, 171))
         setPadding(dp(2), dp(6), dp(2), 0)
@@ -287,18 +308,37 @@ internal fun MainActivity.installRuntime() {
                 runtimeStatus.text = "Java $major is not installed. Install it first."
                 return@setOnClickListener
             }
-            javaMajor = major
-            prefs.edit().putInt("javaMajor", major).apply()
-            refreshProfile()
-            status.text = "● JAVA $major SELECTED"
-            runtimeStatus.text = "● Java $major is now selected for profile $activeProfileId."
+            val selectButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            selectButton.isEnabled = false
+            runtimeStatus.text = "Verifying Java $major executable and runtime version…"
+            Thread {
+                try {
+                    RuntimeInstaller.verifyInstalledRuntime(this, major) { message ->
+                        runOnUiThread { runtimeStatus.text = message }
+                    }
+                    runOnUiThread {
+                        javaMajor = major
+                        prefs.edit().putInt("javaMajor", major).apply()
+                        refreshProfile()
+                        status.text = "● JAVA $major SELECTED"
+                        runtimeStatus.text = "● Java $major passed verification and is selected for profile $activeProfileId."
+                        selectButton.isEnabled = true
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        runtimeStatus.text = "Java $major failed verification: ${e.message}"
+                        console.text = runtimeStatus.text
+                        selectButton.isEnabled = true
+                    }
+                }
+            }.start()
         }
         val installButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         installButton.setOnClickListener {
             val major = selectedMajor()
             val java = RuntimeInstaller.runtimePath(this, major)
-            if (major == 22) {
-                runtimeStatus.text = "Java 22 is manual-only. Import an Android-compatible runtime to:\n${java.parentFile?.parentFile?.absolutePath}"
+            if (!RuntimeInstaller.isDownloadableOn(this@installRuntime, major)) {
+                runtimeStatus.text = JavaRuntimeSupport.unavailablePackageMessage(major, architecture)
                 return@setOnClickListener
             }
             installButton.isEnabled = false

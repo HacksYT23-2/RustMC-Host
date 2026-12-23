@@ -39,7 +39,18 @@ internal fun MainActivity.settings() {
     val xms = field("Initial heap (e.g. 512M, 1G)", prefs.getString("xms", "512M") ?: "512M")
     val xmx = field("Maximum heap (e.g. 2G, 4G)", heap)
     val javaOptions = field("Extra JVM flags (space-separated)", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
-    val javaPicker = spinner(RuntimeInstaller.supportedMajors.map { "Java $it" }, "Java $javaMajor")
+    val javaMajors = RuntimeInstaller.selectableMajors(this, javaMajor)
+    val javaLabels = javaMajors.map { major ->
+        when {
+            major == 22 -> "Java 22 · manual"
+            !RuntimeInstaller.isDownloadableOn(this, major) -> "Java $major · no package for ${RuntimeInstaller.runtimeArch(this)}"
+            else -> "Java $major"
+        }
+    }
+    val javaPicker = spinner(
+        javaLabels,
+        javaLabels[javaMajors.indexOf(javaMajor).coerceAtLeast(0)]
+    )
     val presetPicker = spinner(
         listOf("Custom JVM settings", "Low-memory · 1 GB max", "Balanced · 2 GB max", "Performance · 3 GB max"),
         prefs.getString("jvmPreset", "Custom JVM settings") ?: "Custom JVM settings"
@@ -58,9 +69,10 @@ internal fun MainActivity.settings() {
             if (recommended == null) {
                 javaRecommendation.text = "Could not determine a Java recommendation for this version. Choose manually."
             } else {
-                val position = RuntimeInstaller.supportedMajors.indexOf(recommended)
-                if (position < 0) {
-                    javaRecommendation.text = "This version recommends Java $recommended, which is not supported by the current runtime catalog."
+                val position = javaMajors.indexOf(recommended)
+                if (position < 0 || !RuntimeInstaller.isDownloadableOn(this@settings, recommended)) {
+                    javaRecommendation.text = JavaRuntimeSupport.minimumRequirementText(ver.text.toString()) +
+                        ". No downloadable Java $recommended package is available for this device ABI."
                 } else {
                     javaPicker.setSelection(position)
                     javaRecommendation.text = javaRecommendationText(ver.text.toString())
@@ -117,7 +129,7 @@ internal fun MainActivity.settings() {
     heading("Server profile")
     listOf(n, ver, p).forEach { form.addView(it) }
     heading("Java / JVM memory")
-    form.addView(TextView(this).apply { text = "Java runtime (8/17/21/22/25)"; setTextColor(Color.WHITE) })
+    form.addView(TextView(this).apply { text = "Java runtime (device-compatible packages; Java 22 is manual-only)"; setTextColor(Color.WHITE) })
     form.addView(javaPicker)
     form.addView(javaRecommendation)
     form.addView(recommendJava)
@@ -146,7 +158,7 @@ internal fun MainActivity.settings() {
                 console.text = "Invalid settings: check port, memory, player count, distances and JVM flags"; return@setPositiveButton
             }
             serverName = n.text.toString().trim(); version = ver.text.toString().trim()
-            javaMajor = RuntimeInstaller.supportedMajors[javaPicker.selectedItemPosition]
+            javaMajor = javaMajors[javaPicker.selectedItemPosition.coerceIn(0, javaMajors.lastIndex)]
             port = pv.toString(); heap = xmx.text.toString().trim().uppercase(); eula = agree.isChecked
             prefs.edit().putString("name", serverName).putString("version", version).putString("port", port)
                 .putString("heap", heap).putString("xms", xms.text.toString().trim().uppercase())
@@ -161,42 +173,22 @@ internal fun MainActivity.settings() {
         }.show()
 }
 
-internal fun MainActivity.recommendedJavaMajor(minecraftVersion: String): Int? {
-    val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim()) ?: return null
-    val first = match.groupValues[1].toIntOrNull() ?: return null
-    val minor = match.groupValues[2].toIntOrNull() ?: return null
-    val patch = match.groupValues[3].toIntOrNull() ?: 0
-    return when {
-        first >= 26 -> 25
-        first > 1 -> 25
-        minor > 20 || (minor == 20 && patch >= 5) -> 21
-        minor >= 18 -> 17
-        minor == 17 -> 17
-        minor >= 12 -> 8
-        else -> 8
-    }
-}
+internal fun MainActivity.recommendedJavaMajor(minecraftVersion: String): Int? =
+    JavaRuntimeSupport.recommendedMajor(minecraftVersion)
 
-internal fun MainActivity.javaMinimumNote(minecraftVersion: String): String {
-    val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim())
-        ?: return "Minecraft version not recognized. Java selection remains manual."
-    val first = match.groupValues[1].toIntOrNull() ?: return "Minecraft version not recognized."
-    val minor = match.groupValues[2].toIntOrNull() ?: return "Minecraft version not recognized."
-    val patch = match.groupValues[3].toIntOrNull() ?: 0
-    return when {
-        first >= 26 -> "Java 25 required by Minecraft 26.x"
-        minor > 20 || (minor == 20 && patch >= 5) -> "Java 21 required by Minecraft 1.20.5 and later 1.21.x releases"
-        minor >= 18 -> "Java 17 required by Minecraft 1.18–1.20.4"
-        minor == 17 -> "Java 16 minimum for Minecraft 1.17; Java 17 recommended"
-        minor >= 12 -> "Java 8 minimum for Minecraft 1.12–1.16.5"
-        else -> "Java 8 is the best available bundled option for this older version"
-    }
-}
+internal fun MainActivity.javaMinimumNote(minecraftVersion: String): String =
+    JavaRuntimeSupport.minimumRequirementText(minecraftVersion)
 
 internal fun MainActivity.javaRecommendationText(minecraftVersion: String): String {
     val recommended = recommendedJavaMajor(minecraftVersion)
         ?: return "Enter a Minecraft release such as 1.20.1 or 26.1 to see a Java recommendation."
-    return "Recommended Java $recommended · " + javaMinimumNote(minecraftVersion)
+    val architecture = RuntimeInstaller.runtimeArch(this)
+    val availability = if (RuntimeInstaller.isDownloadableOn(this, recommended)) {
+        "Java $recommended can be downloaded for this device."
+    } else {
+        JavaRuntimeSupport.unavailablePackageMessage(recommended, architecture)
+    }
+    return "Recommended Java $recommended · " + javaMinimumNote(minecraftVersion) + ". " + availability
 }
 
 internal fun MainActivity.writeProperties() {

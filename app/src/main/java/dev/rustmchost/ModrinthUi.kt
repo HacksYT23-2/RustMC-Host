@@ -153,21 +153,21 @@ internal fun MainActivity.installModrinthFile(
     if (projectType == "plugin" && software !in listOf("PAPER", "PURPUR")) {
         AlertDialog.Builder(this).setTitle("Plugin server required")
             .setMessage("This profile is not using Paper or Purpur. Installing this plugin may not work with the current server software.")
-            .setPositiveButton("Continue anyway") { _, _ -> downloadModrinthFile(projectType, selected) }
+            .setPositiveButton("Continue anyway") { _, _ -> downloadModrinthFile(projectType, selected, project) }
             .setNegativeButton("Cancel", null).show()
         return
     }
     if (projectType == "mod" && software !in listOf("FABRIC", "FORGE")) {
         AlertDialog.Builder(this).setTitle("Mod loader required")
             .setMessage("This profile is not using Fabric or Forge. Install a compatible mod loader before installing this mod.")
-            .setPositiveButton("Continue anyway") { _, _ -> downloadModrinthFile(projectType, selected) }
+            .setPositiveButton("Continue anyway") { _, _ -> downloadModrinthFile(projectType, selected, project) }
             .setNegativeButton("Cancel", null).show()
         return
     }
-    downloadModrinthFile(projectType, selected)
+    downloadModrinthFile(projectType, selected, project)
 }
 
-internal fun MainActivity.downloadModrinthFile(projectType: String, selected: ModrinthClient.FileVersion) {
+internal fun MainActivity.downloadModrinthFile(projectType: String, selected: ModrinthClient.FileVersion, project: ModrinthClient.Project? = null) {
     if (projectType == "modpack") {
         installModrinthModpack(selected)
         return
@@ -191,6 +191,15 @@ internal fun MainActivity.downloadModrinthFile(projectType: String, selected: Mo
     Thread {
         try {
             val installed = ModrinthClient.download(selected, destination)
+            if (project != null && projectType in setOf("mod", "plugin")) {
+                val selectedSoftware = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
+                val loader = selected.loaders.firstOrNull { it.equals(selectedSoftware.lowercase(), true) }
+                    ?: selected.loaders.firstOrNull().orEmpty()
+                ModUpdateTracker.track(
+                    this, activeProfileId, project, projectType, selected,
+                    prefs.getString("version", version) ?: version, loader
+                )
+            }
             runOnUiThread {
                 status.text = "● CONTENT DOWNLOADED"
                 val note = when (projectType) {

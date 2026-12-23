@@ -17,6 +17,7 @@ object ServerSoftwareInstaller {
     private const val PAPER_API = "https://fill.papermc.io/v3"
     private const val PURPUR_API = "https://api.purpurmc.org/v2/purpur"
     private const val FABRIC_META = "https://meta.fabricmc.net/v2"
+    private const val FORGE_MAVEN_METADATA = "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml"
     private const val USER_AGENT =
         "RustMC-Host/0.4.2 (https://github.com/HacksYT23-2/RustMC-Host)"
     private const val CONNECT_TIMEOUT_MS = 30000
@@ -89,7 +90,7 @@ object ServerSoftwareInstaller {
     }
 
     private fun paperSupportedVersions(): Set<String> {
-        val root = JSONObject(getText("$PAPER_API/projects/paper/versions"))
+        val root = JSONObject(getText("$PAPER_API/projects/paper"))
         val groups = root.optJSONObject("versions")
             ?: throw IllegalStateException("PaperMC version catalog has no versions field")
         val supported = linkedSetOf<String>()
@@ -235,6 +236,44 @@ object ServerSoftwareInstaller {
     private fun encodePathSegment(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
+    private fun compareForgeBuilds(left: String, right: String): Int {
+        val leftParts = Regex("""\d+|[A-Za-z]+""").findAll(left).map { it.value }.toList()
+        val rightParts = Regex("""\d+|[A-Za-z]+""").findAll(right).map { it.value }.toList()
+        for (index in 0 until maxOf(leftParts.size, rightParts.size)) {
+            val a = leftParts.getOrNull(index) ?: return -1
+            val b = rightParts.getOrNull(index) ?: return 1
+            val aNumber = a.toLongOrNull()
+            val bNumber = b.toLongOrNull()
+            val compared = when {
+                aNumber != null && bNumber != null -> aNumber.compareTo(bNumber)
+                aNumber != null -> 1
+                bNumber != null -> -1
+                else -> a.compareTo(b, ignoreCase = true)
+            }
+            if (compared != 0) return compared
+        }
+        return 0
+    }
+
+    private fun resolveForgeBuild(minecraftVersion: String): String {
+        val metadata = getText(FORGE_MAVEN_METADATA)
+        val pattern = Regex(
+            """<version>\s*${Regex.escape(minecraftVersion)}-([^<\s]+)\s*</version>"""
+        )
+        val builds = pattern.findAll(metadata)
+            .map { it.groupValues[1].trim() }
+            .filter { it.matches(Regex("[0-9][A-Za-z0-9._+-]{0,48}")) }
+            .distinct()
+            .toList()
+        val selected = builds.reduceOrNull { current, candidate ->
+            if (compareForgeBuilds(candidate, current) > 0) candidate else current
+        } ?: throw IllegalStateException(
+            "Forge has no published installer build for Minecraft $minecraftVersion. " +
+                "Enter a Forge build manually or choose another Minecraft version."
+        )
+        return safeSegment(selected)
+    }
+
     fun installFabricWithLoaderVersion(
         minecraftVersion: String,
         loaderVersionInput: String,
@@ -354,7 +393,12 @@ object ServerSoftwareInstaller {
                 return Result(software, version)
             }
             "FORGE" -> {
-                val build = safeSegment(forgeBuild)
+                val build = if (forgeBuild.isBlank()) {
+                    progress("Finding the latest Forge build for Minecraft $version…")
+                    resolveForgeBuild(version)
+                } else {
+                    safeSegment(forgeBuild)
+                }
                 require(javaBinary != null && javaBinary.isFile) { "Install the selected Java runtime before installing Forge" }
                 val forgeId = "$version-$build"
                 val installer = File(serverDirectory, "forge-installer.jar")
@@ -363,28 +407,38 @@ object ServerSoftwareInstaller {
                 download(installerUrl, installer, progress)
                 progress("Running Forge server installer. This may take a while…")
                 val installLog = File(serverDirectory, "forge-install.log")
-                val processBuilder = ProcessBuilder(javaBinary.absolutePath, "-jar", installer.absolutePath, "--installServer")
-                    .directory(serverDirectory).redirectErrorStream(true)
-                val runtimeHome = javaBinary.parentFile?.parentFile
-                    ?: throw IllegalStateException("Cannot determine selected Java runtime home")
-                val nativeLibraryDir = context.applicationInfo.nativeLibraryDir
-                val environment = processBuilder.environment()
-                environment["LD_LIBRARY_PATH"] = listOf(
-                    nativeLibraryDir,
-                    File(runtimeHome, "lib").absolutePath,
-                    File(runtimeHome, "lib/server").absolutePath,
-                    environment["LD_LIBRARY_PATH"]
-                ).filterNotNull().filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
+                val processBuilder = RuntimeInstaller.javaProcessBuilder(
+                    context, javaBinary, listOf("-jar", installer.absolutePath, "--installServer"), serverDirectory
+                )
                 val process = processBuilder.start()
-                installLog.outputStream().bufferedWriter().use { writer ->
-                    process.inputStream.bufferedReader().forEachLine { line ->
-                        writer.write(line)
-                        writer.newLine()
-                        writer.flush()
-                        progress(line.take(180))
+                val output = java.util.concurrent.atomic.AtomicReference("")
+                val reader = Thread {
+                    try {
+                        installLog.outputStream().bufferedWriter().use { writer ->
+                            process.inputStream.bufferedReader().forEachLine { line ->
+                                writer.write(line)
+                                writer.newLine()
+                                writer.flush()
+                                progress(line.take(180))
+                            }
+                        }
+                    } catch (e: Exception) {
+                        output.set(e.message ?: "Failed to read Forge installer output")
                     }
+                }.apply { isDaemon = true; name = "RustMC-Forge-installer-output"; start() }
+                val exit = if (process.waitFor(15, java.util.concurrent.TimeUnit.MINUTES)) {
+                    reader.join(5000)
+                    process.exitValue()
+                } else {
+                    process.destroy()
+                    if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
+                    reader.join(2000)
+                    -1
                 }
-                val exit = process.waitFor()
+                if (exit == -1) {
+                    throw IllegalStateException("Forge installer timed out after 15 minutes. Log: ${installLog.absolutePath}")
+                }
+                if (output.get().isNotBlank()) progress(output.get())
                 installer.delete()
                 val argsFile = File(serverDirectory, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")
                 if (exit != 0 || !argsFile.isFile) {

@@ -262,11 +262,41 @@ class MainActivity : Activity() {
             actionButton("Player management") { managePlayers() },
             actionButton("Health & diagnostics") { showDiagnostics() })
         page.addView(adminRow)
+        val playerActivityRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(playerActivityRow,
+            actionButton("Player activity") { showPlayerActivityDashboard() },
+            actionButton("Performance advisor") { showPerformanceAdvisor() })
+        page.addView(playerActivityRow)
         val monitorRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(monitorRow,
             actionButton("Live performance") { showPerformanceMonitor() },
             actionButton("World manager") { showWorldManager() })
         page.addView(monitorRow)
+        val automationRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(automationRow,
+            actionButton("Scheduled tasks") { openScheduledTasks() },
+            actionButton("Mod update manager", Color.rgb(65, 37, 47)) { openModUpdateManager() })
+        page.addView(automationRow)
+        val networkRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(networkRow,
+            actionButton("Network / NAT test") { showNetworkDiagnostics() },
+            actionButton("Mod rollback") { openModRollbackManager() })
+        page.addView(networkRow)
+        val migrationRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(migrationRow,
+            actionButton("Backups & cloud sync") { showBackupManager() },
+            actionButton("Profile migration") { browseProfileBackups() })
+        page.addView(migrationRow)
+        val templatesRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(templatesRow,
+            actionButton("Profile templates") { showProfileTemplateManager() },
+            actionButton("Server event history") { showServerEventHistory() })
+        page.addView(templatesRow)
+        val eventHistoryRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(eventHistoryRow,
+            actionButton("Backup migration") { showBackupManager() },
+            actionButton("Crash analyzer") { showDiagnostics() })
+        page.addView(eventHistoryRow)
 
         page.addView(section("Power"))
         val powerRow = row()
@@ -546,7 +576,6 @@ class MainActivity : Activity() {
         val software = profilePrefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val forgeId = profilePrefs.getString("forgeId", "") ?: ""
         val javaMajor = profilePrefs.getInt("javaMajor", 21)
-        val runtime = RuntimeInstaller.runtimePath(this, javaMajor)
         val eulaAccepted = profilePrefs.getBoolean("eula", false)
         val jarFile = File(base, "server.jar")
         val argsFile = File(base, "libraries/net/minecraftforge/forge/" + forgeId + "/unix_args.txt")
@@ -559,10 +588,8 @@ class MainActivity : Activity() {
             console.text = "Profile " + profileId + " has no server JAR. Download software or import a JAR first."
             return
         }
-        if (!runtime.isFile || !runtime.canExecute()) {
-            console.text = "Java " + javaMajor + " is not installed for profile " + profileId
-            return
-        }
+        // MinecraftServerService owns Java selection, installation, verification and repair.
+        // Do not reject the start request here: doing so prevents its runtime-repair path from running.
         if (!eulaAccepted) {
             console.text = "Accept the Minecraft EULA in settings for profile " + profileId + " before starting it."
             return
@@ -804,30 +831,56 @@ class MainActivity : Activity() {
                 val type = kinds[picker.selectedItemPosition].uppercase()
                 val gameVersion = mcVersion.text.toString().trim()
                 if (gameVersion.isBlank()) { console.text = "Enter a Minecraft version."; return@setPositiveButton }
-                val javaPath = RuntimeInstaller.runtimePath(this, javaMajor)
-                if (type == "FORGE" && !javaPath.exists()) {
-                    console.text = "Install Java $javaMajor first. Forge installation runs its installer using this runtime."
-                    return@setPositiveButton
-                }
+                val requiredJava = recommendedJavaMajor(gameVersion) ?: javaMajor
+                val runtimeMajor = if (javaMajor < requiredJava) requiredJava else javaMajor
+                val javaPath = RuntimeInstaller.runtimePath(this, runtimeMajor)
+                val requestedForgeBuild = forgeBuild.text.toString().trim()
+                val installProfileId = activeProfileId
+                val installProfilePrefs = getSharedPreferences("profile_$installProfileId", MODE_PRIVATE)
+                val installServerDirectory = File(filesDir, "servers/$installProfileId").apply { mkdirs() }
                 status.text = "● INSTALLING $type"
-                console.text = "Preparing $type $gameVersion…"
+                console.text = if (type == "FORGE") {
+                    "Preparing Forge $gameVersion and Java $runtimeMajor…"
+                } else {
+                    "Downloading $type $gameVersion…"
+                }
                 Thread {
                     try {
+                        // Forge's installer is itself a Java program. The other providers
+                        // deliver a server JAR and must not be blocked by Java setup.
+                        if (type == "FORGE") {
+                            RuntimeInstaller.install(this, runtimeMajor) { message ->
+                                runOnUiThread { console.text = message }
+                            }
+                        }
                         val result = ServerSoftwareInstaller.install(
-                            this, type, gameVersion, forgeBuild.text.toString().trim(),
-                            serverDir, if (type == "FORGE") javaPath else null
+                            this, type, gameVersion, requestedForgeBuild,
+                            installServerDirectory, if (type == "FORGE") javaPath else null
                         ) { message -> runOnUiThread { console.text = message } }
+                        installProfilePrefs.edit().putString("software", result.software)
+                            .putString("forgeId", result.forgeId ?: "").putString("version", result.minecraftVersion)
+                            .putInt("javaMajor", runtimeMajor).apply()
                         runOnUiThread {
-                            version = result.minecraftVersion
-                            prefs.edit().putString("software", result.software)
-                                .putString("forgeId", result.forgeId ?: "").putString("version", version).apply()
-                            writeProperties()
-                            status.text = "● $type INSTALLED"
-                            refreshProfile()
-                            console.text = "$type $version installed in ${serverDir.absolutePath}"
+                            if (activeProfileId == installProfileId) {
+                                version = result.minecraftVersion
+                                javaMajor = runtimeMajor
+                                writeProperties()
+                                status.text = "● $type INSTALLED"
+                                refreshProfile()
+                                console.text = if (type == "FORGE") {
+                                    "$type ${result.minecraftVersion} installed with verified Java $runtimeMajor in ${installServerDirectory.absolutePath}"
+                                } else {
+                                    "$type ${result.minecraftVersion} downloaded to ${installServerDirectory.absolutePath}. Java $runtimeMajor will be checked or installed when the server starts."
+                                }
+                            }
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Server software error: ${e.message}" }
+                        runOnUiThread {
+                            if (activeProfileId == installProfileId) {
+                                status.text = "● DOWNLOAD FAILED"
+                                console.text = "Server software error: ${e.message}"
+                            }
+                        }
                     }
                 }.start()
             }.show()
@@ -1750,10 +1803,11 @@ class MainActivity : Activity() {
                 }
                 val requiredJava = recommendedJavaMajor(metadata.minecraftVersion)
                     ?: throw IllegalStateException("Could not choose Java for Minecraft " + metadata.minecraftVersion)
-                if (requiredJava !in RuntimeInstaller.downloadableMajors) {
+                val selectedRuntime = RuntimeInstaller.runtimePath(this, requiredJava)
+                val runtimeAlreadyPresent = selectedRuntime.isFile && selectedRuntime.canExecute()
+                if (!RuntimeInstaller.isDownloadableOn(this, requiredJava) && !runtimeAlreadyPresent) {
                     throw IllegalStateException(
-                        "This pack recommends Java " + requiredJava +
-                            ", but an automatic Android runtime is not available. Install a compatible runtime manually."
+                        JavaRuntimeSupport.unavailablePackageMessage(requiredJava, RuntimeInstaller.runtimeArch(this))
                     )
                 }
 
@@ -1764,14 +1818,17 @@ class MainActivity : Activity() {
                     WorldBackupManager.createBackup(this, profileId)
                 } else null
 
-                val javaBeforeInstall = RuntimeInstaller.runtimePath(this, requiredJava)
-                if (!javaBeforeInstall.isFile || !javaBeforeInstall.canExecute()) {
+                val selectedJava = RuntimeInstaller.runtimePath(this, requiredJava)
+                if (!selectedJava.isFile || !selectedJava.canExecute()) {
                     runOnUiThread { console.text = "Installing Java " + requiredJava + " for " + metadata.name + "…" }
                     RuntimeInstaller.install(this, requiredJava) { message ->
                         runOnUiThread { console.text = message }
                     }
+                } else {
+                    RuntimeInstaller.verifyInstalledRuntime(this, requiredJava) { message ->
+                        runOnUiThread { console.text = message }
+                    }
                 }
-                val selectedJava = RuntimeInstaller.runtimePath(this, requiredJava)
                 if (!selectedJava.isFile || !selectedJava.canExecute()) {
                     throw IllegalStateException("Java " + requiredJava + " runtime did not install correctly.")
                 }
@@ -2328,22 +2385,7 @@ class MainActivity : Activity() {
         val battery = if (batteryTemp >= 0) String.format(java.util.Locale.US, "%.1f°C", batteryTemp / 10f) else "Unavailable"
         val log = File(serverDir, "server.log")
         val text = if (log.exists()) log.readText().takeLast(30000) else ""
-        val rules = listOf(
-            Pair(Regex("OutOfMemoryError|Java heap space", RegexOption.IGNORE_CASE), "Memory exhaustion: lower view distance / player count or allocate a safe heap. Leave RAM for Android."),
-            Pair(Regex("UnsupportedClassVersionError", RegexOption.IGNORE_CASE), "Java version mismatch: install/select a Java runtime compatible with this server build."),
-            Pair(Regex("Address already in use|Failed to bind to port", RegexOption.IGNORE_CASE), "Port conflict: another process may already be using the configured server port."),
-            Pair(Regex("CANNOT LINK EXECUTABLE|library .* not found", RegexOption.IGNORE_CASE), "Native runtime/linker issue: check the runtime ABI and bundled Android native libraries."),
-            Pair(Regex("Mixin apply failed|MixinApplyError", RegexOption.IGNORE_CASE), "Mixin failure: one or more mods may be incompatible with this Minecraft or loader version."),
-            Pair(Regex("ModLoadingException|Failed to load mods", RegexOption.IGNORE_CASE), "Mod loading failure: inspect the first mod error and verify mod/loader versions."),
-            Pair(Regex("NoClassDefFoundError|ClassNotFoundException", RegexOption.IGNORE_CASE), "Missing class/dependency: a mod, plugin or server library may be missing or incompatible."),
-            Pair(Regex("Permission denied|EACCES", RegexOption.IGNORE_CASE), "Filesystem permission issue: check that the runtime and server files are accessible."),
-            Pair(Regex("Could not reserve enough space", RegexOption.IGNORE_CASE), "JVM could not reserve the requested memory. Reduce Xms/Xmx.")
-        )
-        val findings = rules.filter { it.first.containsMatchIn(text) }.map { "• " + it.second }
-        val crashSummary = if (findings.isEmpty()) {
-            if (text.isBlank()) "No server log found. Start the server to collect diagnostic output."
-            else "No known crash signature found. Review the end of the server log below.\n\n" + text.takeLast(2500)
-        } else findings.joinToString("\n")
+        val crashSummary = CrashAnalyzer.report(text)
         val addresses = try {
             val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
             if (interfaces == null) emptyList() else java.util.Collections.list(interfaces)
@@ -2351,7 +2393,10 @@ class MainActivity : Activity() {
                 .distinct()
         } catch (_: Exception) { emptyList() }
         val portNumber = port.toIntOrNull() ?: 25565
-        val portState = try {
+        val serverIsRunning = profileRuntimeState(this, activeProfileId) in listOf("RUNNING", "RESTARTING")
+        val portState = if (serverIsRunning) {
+            "Server process marker is active; local bind probe skipped"
+        } else try {
             java.net.ServerSocket().use { socket ->
                 socket.reuseAddress = true
                 socket.bind(java.net.InetSocketAddress(portNumber))
@@ -2383,6 +2428,37 @@ class MainActivity : Activity() {
     @Deprecated("Document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 16 && resultCode == RESULT_OK && data?.data != null) {
+            importProfileTemplateUri(data.data!!)
+            return
+        }
+        if (requestCode == 15 && resultCode != RESULT_OK) {
+            prefs.edit().putBoolean("autoCloudBackup", false).apply()
+            console.text = "Cloud backup folder selection was canceled. Daily cloud sync remains disabled."
+            return
+        }
+        if (requestCode == 15 && resultCode == RESULT_OK && data?.data != null) {
+            try {
+                val uri = data.data!!
+                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val hasRead = flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
+                val hasWrite = flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
+                if (!hasRead || !hasWrite) {
+                    throw IllegalStateException("The selected document provider did not grant both read and write access.")
+                }
+                contentResolver.takePersistableUriPermission(uri, flags)
+                prefs.edit().putString("cloudBackupTreeUri", uri.toString()).apply()
+                if (prefs.getBoolean("autoCloudBackup", false)) {
+                    CloudBackupScheduler.schedule(this, activeProfileId)
+                }
+                console.text = "Cloud backup destination saved for profile " + activeProfileId +
+                    ". The daily backup will run when the server is stopped and a network is available."
+            } catch (e: Exception) {
+                prefs.edit().putBoolean("autoCloudBackup", false).apply()
+                console.text = "Could not save cloud backup destination: " + e.message
+            }
+            return
+        }
         if (requestCode == 11 && resultCode == RESULT_OK && data?.data != null) {
             try {
                 val source = exportPendingFile ?: throw IllegalStateException("No file is waiting to export")
@@ -2450,7 +2526,16 @@ class MainActivity : Activity() {
         val xms = field("Initial heap (e.g. 512M, 1G)", prefs.getString("xms", "512M") ?: "512M")
         val xmx = field("Maximum heap (e.g. 2G, 4G)", heap)
         val javaOptions = field("Extra JVM flags (space-separated)", prefs.getString("jvmFlags", "-XX:+UseG1GC") ?: "-XX:+UseG1GC")
-        val javaPicker = spinner(RuntimeInstaller.supportedMajors.map { "Java $it" }, "Java $javaMajor")
+        val javaMajors = RuntimeInstaller.selectableMajors(this, javaMajor)
+        val javaLabels = javaMajors.map { major ->
+            when {
+                major == 22 -> "Java 22 · manual"
+                !RuntimeInstaller.isDownloadableOn(this, major) -> "Java $major · no package for ${RuntimeInstaller.runtimeArch(this)}"
+                else -> "Java $major"
+            }
+        }
+        val selectedJavaIndex = javaMajors.indexOf(javaMajor).coerceAtLeast(0)
+        val javaPicker = spinner(javaLabels, javaLabels[selectedJavaIndex])
         val presetPicker = spinner(
             listOf("Custom JVM settings", "Low-memory · 1 GB max", "Balanced · 2 GB max", "Performance · 3 GB max"),
             prefs.getString("jvmPreset", "Custom JVM settings") ?: "Custom JVM settings"
@@ -2469,9 +2554,10 @@ class MainActivity : Activity() {
                 if (recommended == null) {
                     javaRecommendation.text = "Could not determine a Java recommendation for this version. Choose manually."
                 } else {
-                    val position = RuntimeInstaller.supportedMajors.indexOf(recommended)
-                    if (position < 0) {
-                        javaRecommendation.text = "This version recommends Java $recommended, which is not supported by the current runtime catalog."
+                    val position = javaMajors.indexOf(recommended)
+                    if (position < 0 || !RuntimeInstaller.isDownloadableOn(this@MainActivity, recommended)) {
+                        javaRecommendation.text = JavaRuntimeSupport.minimumRequirementText(ver.text.toString()) +
+                            ". No downloadable Java $recommended package is available for this device ABI."
                     } else {
                         javaPicker.setSelection(position)
                         javaRecommendation.text = javaRecommendationText(ver.text.toString())
@@ -2528,7 +2614,7 @@ class MainActivity : Activity() {
         heading("Server profile")
         listOf(n, ver, p).forEach { form.addView(it) }
         heading("Java / JVM memory")
-        form.addView(TextView(this).apply { text = "Java runtime (8/17/21/22/25)"; setTextColor(Color.WHITE) })
+        form.addView(TextView(this).apply { text = "Java runtime (device-compatible packages; Java 22 is manual-only)"; setTextColor(Color.WHITE) })
         form.addView(javaPicker)
         form.addView(javaRecommendation)
         form.addView(recommendJava)
@@ -2557,7 +2643,7 @@ class MainActivity : Activity() {
                     console.text = "Invalid settings: check port, memory, player count, distances and JVM flags"; return@setPositiveButton
                 }
                 serverName = n.text.toString().trim(); version = ver.text.toString().trim()
-                javaMajor = RuntimeInstaller.supportedMajors[javaPicker.selectedItemPosition]
+                javaMajor = javaMajors[javaPicker.selectedItemPosition.coerceIn(0, javaMajors.lastIndex)]
                 port = pv.toString(); heap = xmx.text.toString().trim().uppercase(); eula = agree.isChecked
                 prefs.edit().putString("name", serverName).putString("version", version).putString("port", port)
                     .putString("heap", heap).putString("xms", xms.text.toString().trim().uppercase())
@@ -2572,42 +2658,21 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    internal fun recommendedJavaMajor(minecraftVersion: String): Int? {
-        val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim()) ?: return null
-        val first = match.groupValues[1].toIntOrNull() ?: return null
-        val minor = match.groupValues[2].toIntOrNull() ?: return null
-        val patch = match.groupValues[3].toIntOrNull() ?: 0
-        return when {
-            first >= 26 -> 25
-            first > 1 -> 25
-            minor > 20 || (minor == 20 && patch >= 5) -> 21
-            minor >= 18 -> 17
-            minor == 17 -> 17
-            minor >= 12 -> 8
-            else -> 8
-        }
-    }
+    internal fun recommendedJavaMajor(minecraftVersion: String): Int? =
+        JavaRuntimeSupport.recommendedMajor(minecraftVersion)
 
-    internal fun javaMinimumNote(minecraftVersion: String): String {
-        val match = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(minecraftVersion.trim())
-            ?: return "Minecraft version not recognized. Java selection remains manual."
-        val first = match.groupValues[1].toIntOrNull() ?: return "Minecraft version not recognized."
-        val minor = match.groupValues[2].toIntOrNull() ?: return "Minecraft version not recognized."
-        val patch = match.groupValues[3].toIntOrNull() ?: 0
-        return when {
-            first >= 26 -> "Java 25 required by Minecraft 26.x"
-            minor > 20 || (minor == 20 && patch >= 5) -> "Java 21 required by Minecraft 1.20.5 and later 1.21.x releases"
-            minor >= 18 -> "Java 17 required by Minecraft 1.18–1.20.4"
-            minor == 17 -> "Java 16 minimum for Minecraft 1.17; Java 17 recommended"
-            minor >= 12 -> "Java 8 minimum for Minecraft 1.12–1.16.5"
-            else -> "Java 8 is the best available bundled option for this older version"
-        }
-    }
+    internal fun javaMinimumNote(minecraftVersion: String): String =
+        JavaRuntimeSupport.minimumRequirementText(minecraftVersion)
 
     internal fun javaRecommendationText(minecraftVersion: String): String {
         val recommended = recommendedJavaMajor(minecraftVersion)
             ?: return "Enter a Minecraft release such as 1.20.1 or 26.1 to see a Java recommendation."
-        return "Recommended Java $recommended · " + javaMinimumNote(minecraftVersion)
+        val availability = if (RuntimeInstaller.isDownloadableOn(this, recommended)) {
+            "Java $recommended can be downloaded for this device."
+        } else {
+            JavaRuntimeSupport.unavailablePackageMessage(recommended, RuntimeInstaller.runtimeArch(this))
+        }
+        return "Recommended Java $recommended · " + javaMinimumNote(minecraftVersion) + ". " + availability
     }
 
     internal fun writeProperties() {
@@ -2634,7 +2699,7 @@ class MainActivity : Activity() {
         fun dp(value: Int) = (value * density).toInt()
         val deviceInfo = RuntimeInstaller.deviceInfo(this)
         val architecture = deviceInfo.architecture
-        val majors = RuntimeInstaller.supportedMajors
+        val majors = RuntimeInstaller.selectableMajors(this, javaMajor)
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(10), dp(18), dp(8))
@@ -2676,7 +2741,13 @@ class MainActivity : Activity() {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                majors.map { major -> if (major == 22) "Java 22 · manual runtime" else "Java $major" }
+                majors.map { major ->
+                    when {
+                        major == 22 -> "Java 22 · manual runtime"
+                        !RuntimeInstaller.isDownloadableOn(this@MainActivity, major) -> "Java $major · no package for $architecture"
+                        else -> "Java $major"
+                    }
+                }
             )
             setSelection(majors.indexOf(javaMajor).coerceAtLeast(0))
         }
@@ -2691,8 +2762,9 @@ class MainActivity : Activity() {
             val java = RuntimeInstaller.runtimePath(this, major)
             val installed = java.isFile && java.canExecute()
             runtimeStatus.text = when {
-                installed -> "● Installed and executable\n${java.absolutePath}"
+                installed -> "● Runtime file exists and is executable\n${java.absolutePath}\nUse 'Select installed' to verify its Java version and startup."
                 major == 22 -> "Manual only. Put an Android-compatible Java 22 runtime at:\n${java.parentFile?.parentFile?.absolutePath}"
+                !RuntimeInstaller.isDownloadableOn(this, major) -> JavaRuntimeSupport.unavailablePackageMessage(major, architecture)
                 else -> "Not installed. Select Install & select to download Java $major for $architecture."
             }
         }
@@ -2714,7 +2786,8 @@ class MainActivity : Activity() {
         form.addView(picker, LinearLayout.LayoutParams(-1, -2))
         form.addView(runtimeStatus)
         form.addView(TextView(this).apply {
-            text = "Java 22 is available for manually supplied Android-compatible runtimes. Downloadable versions are Java 8, 17, 21 and 25."
+            text = "HostCraft packages: Java " + RuntimeInstaller.downloadableMajorsOn(architecture).joinToString(", ") +
+                ". Java 22 is manual-only. Java 25 is not published for 32-bit x86."
             textSize = 11f
             setTextColor(Color.rgb(145, 155, 171))
             setPadding(dp(2), dp(6), dp(2), 0)
@@ -2739,17 +2812,42 @@ class MainActivity : Activity() {
                     runtimeStatus.text = "Java $major is not installed. Install it first."
                     return@setOnClickListener
                 }
-                javaMajor = major
-                prefs.edit().putInt("javaMajor", major).apply()
-                refreshProfile()
-                status.text = "● JAVA $major SELECTED"
-                runtimeStatus.text = "● Java $major is now selected for profile $activeProfileId."
+                val useButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                useButton.isEnabled = false
+                runtimeStatus.text = "Verifying Java $major executable and runtime version…"
+                Thread {
+                    try {
+                        RuntimeInstaller.verifyInstalledRuntime(this, major) { message ->
+                            runOnUiThread { runtimeStatus.text = message }
+                        }
+                        runOnUiThread {
+                            javaMajor = major
+                            prefs.edit().putInt("javaMajor", major).apply()
+                            refreshProfile()
+                            status.text = "● JAVA $major SELECTED"
+                            runtimeStatus.text = "● Java $major passed verification and is selected for profile $activeProfileId."
+                            useButton.isEnabled = true
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            runtimeStatus.text = "Java $major failed verification: ${e.message}"
+                            console.text = runtimeStatus.text
+                            useButton.isEnabled = true
+                        }
+                    }
+                }.start()
             }
             val installButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             installButton.setOnClickListener {
                 val major = selectedMajor()
                 val existingRuntime = RuntimeInstaller.runtimePath(this, major)
-                val forceReinstall = existingRuntime.isFile && existingRuntime.canExecute()
+                val canDownload = RuntimeInstaller.isDownloadableOn(this, major)
+                val forceReinstall = existingRuntime.isFile && existingRuntime.canExecute() && canDownload
+                if (existingRuntime.isFile && existingRuntime.canExecute() && !canDownload) {
+                    runtimeStatus.text = JavaRuntimeSupport.unavailablePackageMessage(major, architecture) +
+                        "\nThis runtime is manual-only and cannot be repaired from HostCraft downloads. Use 'Select installed' to validate it."
+                    return@setOnClickListener
+                }
                 if (forceReinstall) {
                     AlertDialog.Builder(this)
                         .setTitle("Reinstall Java $major?")
@@ -2760,8 +2858,9 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 val java = RuntimeInstaller.runtimePath(this, major)
-                if (major == 22) {
-                    runtimeStatus.text = "Java 22 is manual-only. Import an Android-compatible runtime to:\n${java.parentFile?.parentFile?.absolutePath}"
+                if (!RuntimeInstaller.isDownloadableOn(this, major)) {
+                    runtimeStatus.text = JavaRuntimeSupport.unavailablePackageMessage(major, architecture) +
+                        "\n\nRuntime path: " + (java.parentFile?.parentFile?.absolutePath ?: "unavailable")
                     return@setOnClickListener
                 }
                 installRuntimeVersion(major, architecture, runtimeStatus, installButton, dialog)
@@ -2817,7 +2916,9 @@ class MainActivity : Activity() {
         if (selectedSoftware == "FORGE") {
             if (forgeId.isBlank() || !forgeArgs.isFile) { console.text = "Forge server installation is incomplete. Reinstall Forge."; return }
         } else if (!jar.exists()) { console.text = "Download server software or import a server JAR first."; return }
-        if (!RuntimeInstaller.runtimePath(this, javaMajor).exists()) { console.text = "Install Java $javaMajor runtime first. Java 22 currently requires a manually supplied Android-compatible runtime."; return }
+        // The foreground service installs or repairs the compatible runtime before launch.
+        // Keep this button path consistent with startServerForProfile() and do not reject
+        // a missing runtime before the service has a chance to repair it.
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
         writeProperties()
         val intent = Intent(this, MinecraftServerService::class.java)

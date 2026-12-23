@@ -3,6 +3,7 @@ package dev.rustmchost
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
@@ -18,6 +19,7 @@ class MinecraftServerService : Service() {
         @Volatile var worker: Thread? = null
         @Volatile var monitor: Thread? = null
         @Volatile var stopRequested: Boolean = false
+        @Volatile var restartRequested: Boolean = false
     }
 
     private data class LaunchConfig(
@@ -111,7 +113,6 @@ class MinecraftServerService : Service() {
         val logFile = File(base, "server.log")
         val runningMarker = File(base, ".rustmc-host-running")
         try {
-            val java = RuntimeInstaller.runtimePath(this, config.javaMajor)
             val jar = File(base, "server.jar")
             val forgeArgs = File(base, "libraries/net/minecraftforge/forge/" + config.forgeId + "/unix_args.txt")
             if (config.software == "FORGE") {
@@ -121,8 +122,28 @@ class MinecraftServerService : Service() {
             } else if (!jar.exists()) {
                 throw IllegalStateException("Server JAR missing; download or import server software")
             }
-            if (!java.exists()) throw IllegalStateException("Install Java " + config.javaMajor + " runtime first")
-            if (!java.isFile || !java.canExecute()) throw IllegalStateException("Java binary is not executable: " + java.absolutePath)
+            val profileVersion = getSharedPreferences("profile_$profileId", MODE_PRIVATE)
+                .getString("version", "") ?: ""
+            val requiredJava = JavaRuntimeSupport.recommendedMajor(profileVersion)
+            val runtimeMajor = maxOf(config.javaMajor, requiredJava ?: config.javaMajor)
+            val runtimeCheckLines = mutableListOf<String>()
+            runtimeCheckLines += "Checking or repairing Java $runtimeMajor for Minecraft $profileVersion…"
+            RuntimeInstaller.install(this, runtimeMajor) { runtimeCheckLines.add(it) }
+            val java = RuntimeInstaller.runtimePath(this, runtimeMajor)
+            if (!java.isFile || !java.canRead()) {
+                throw IllegalStateException(
+                    "Java $runtimeMajor runtime is missing or unreadable after installation: " + java.absolutePath
+                )
+            }
+            if (runtimeMajor != config.javaMajor) {
+                getSharedPreferences("profile_$profileId", MODE_PRIVATE).edit()
+                    .putInt("javaMajor", runtimeMajor).apply()
+                runtimeCheckLines += "Profile Java corrected to compatible major $runtimeMajor."
+            }
+            if (runtimeCheckLines.isNotEmpty()) {
+                logFile.parentFile?.mkdirs()
+                logFile.appendText("[Host] Java runtime validation: " + runtimeCheckLines.joinToString(" | ") + "\\n")
+            }
 
             val extraFlags = config.jvmFlags.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             val args = mutableListOf(java.absolutePath, "-Xms" + config.xms, "-Xmx" + config.heap, "-Djava.awt.headless=true")
@@ -136,11 +157,11 @@ class MinecraftServerService : Service() {
 
             logFile.appendText(
                 "\n[Host] Profile: " + profileId + "\n[Host] Software: " + config.software +
-                    "\n[Host] Java: " + java.absolutePath + "\n[Host] Java major: " + config.javaMajor +
+                    "\n[Host] Java: " + java.absolutePath + "\n[Host] Java major: " + runtimeMajor +
                     "\n[Host] JVM args: " + args.drop(1).joinToString(" ") +
                     "\n[Host] Working directory: " + base.absolutePath + "\n"
             )
-            val builder = ProcessBuilder(args).directory(base).redirectErrorStream(true)
+            val builder = RuntimeInstaller.javaProcessBuilder(this, java, args.drop(1), base)
             val nativeLibraryDir = applicationInfo.nativeLibraryDir
             val libcxxRuntime = File(nativeLibraryDir, "libc++_shared.so")
             if (!libcxxRuntime.isFile) {
@@ -149,23 +170,8 @@ class MinecraftServerService : Service() {
                         ". Rebuild/reinstall RustMC Host with the bundled NDK runtime."
                 )
             }
-            val runtimeHome = java.parentFile?.parentFile
-                ?: throw IllegalStateException("Cannot determine Java runtime home from " + java.absolutePath)
             val env = builder.environment()
-            env["JAVA_HOME"] = runtimeHome.absolutePath
-            env["JRE_HOME"] = runtimeHome.absolutePath
-            env["PATH"] = File(runtimeHome, "bin").absolutePath + File.pathSeparator + (env["PATH"] ?: "")
-            val libraryPaths = listOf(
-                nativeLibraryDir,
-                File(runtimeHome, "lib").absolutePath,
-                File(runtimeHome, "lib/server").absolutePath,
-                File(runtimeHome, "lib/jli").absolutePath,
-                File(runtimeHome, "jre/lib").absolutePath,
-                File(runtimeHome, "jre/lib/server").absolutePath,
-                File(runtimeHome, "jre/lib/jli").absolutePath,
-                env["LD_LIBRARY_PATH"]
-            ).filterNotNull().filter { it.isNotBlank() }.distinct()
-            env["LD_LIBRARY_PATH"] = libraryPaths.joinToString(File.pathSeparator)
+            logFile.appendText("[Host] Java home: " + env["JAVA_HOME"] + "\n")
             logFile.appendText("[Host] Native library path: " + env["LD_LIBRARY_PATH"] + "\n")
 
             var restartCount = 0
@@ -176,6 +182,7 @@ class MinecraftServerService : Service() {
                 val child = builder.start()
                 session.process = child
                 runningMarker.writeText("pid=" + (processId(child) ?: 0L) + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
+                postServerEvent(profileId, "Server process launched", "The Java process started. Wait for Minecraft to report Done before inviting players.")
                 startMonitor(session, config.software)
                 var exitCode = -1
                 FileOutputStream(logFile, true).bufferedWriter().use { output ->
@@ -191,6 +198,16 @@ class MinecraftServerService : Service() {
                 session.monitor?.interrupt()
                 session.monitor = null
                 session.process = null
+                if (!session.stopRequested) {
+                    val title = if (exitCode == 0) "Server process stopped" else "Server crashed"
+                    postServerEvent(profileId, title, "The server process exited with code $exitCode.")
+                }
+                if (session.restartRequested && !session.stopRequested) {
+                    session.restartRequested = false
+                    logFile.appendText("[Host] Scheduled restart requested. Relaunching in 5 seconds.\\n")
+                    Thread.sleep(5000L)
+                    continue
+                }
                 if (!config.autoRestart || session.stopRequested || exitCode == 0 || restartCount >= 3) break
                 restartCount++
                 logFile.appendText(
@@ -202,6 +219,7 @@ class MinecraftServerService : Service() {
         } catch (e: Exception) {
             logFile.parentFile?.mkdirs()
             logFile.appendText("\nRustMC Host launch error: " + e.message + "\n")
+            postServerEvent(profileId, "Server failed to start", e.message ?: "Unknown launch error")
         } finally {
             session.monitor?.interrupt()
             session.monitor = null
@@ -217,6 +235,27 @@ class MinecraftServerService : Service() {
                     updateNotification()
                 }
             }
+        }
+    }
+
+    private fun requestScheduledRestart(session: ServerSession) {
+        val running = session.process ?: return
+        if (!running.isAlive || session.stopRequested || session.restartRequested) return
+        session.restartRequested = true
+        postServerEvent(session.profileId, "Scheduled restart", "Saving the world before restarting the server.")
+        sendCommand(session, "say RustMC Host scheduled restart: saving world and restarting shortly.")
+        sendCommand(session, "save-all flush")
+        Thread {
+            try {
+                Thread.sleep(3000L)
+                if (!session.stopRequested && session.process === running && running.isAlive) {
+                    sendCommand(session, "stop")
+                }
+            } catch (_: InterruptedException) { }
+        }.apply {
+            name = "RustMC-Scheduled-Restart-" + session.profileId
+            isDaemon = true
+            start()
         }
     }
 
@@ -240,6 +279,13 @@ class MinecraftServerService : Service() {
                     marker.writeText("pid=" + (processId(child) ?: 0L) + "\\nheartbeat=" + System.currentTimeMillis() + "\\n")
                     Thread.sleep(10000)
                     if (session.process?.isAlive != true) break
+                    ScheduledServerTasks.drainPending(this, session.profileId) { command ->
+                        if (command.equals("restart", ignoreCase = true)) {
+                            requestScheduledRestart(session)
+                        } else {
+                            sendCommand(session, command)
+                        }
+                    }
                     ticks++
                     if (ticks % 3 == 0) {
                         sendCommand(session, "list")
@@ -257,6 +303,7 @@ class MinecraftServerService : Service() {
 
     private fun stopSession(session: ServerSession) {
         session.stopRequested = true
+        postServerEvent(session.profileId, "Server stop requested", "RustMC Host requested a graceful server stop.")
         sendCommand(session, "stop")
         val running = session.process ?: return
         Thread {
@@ -267,6 +314,48 @@ class MinecraftServerService : Service() {
                 try { running.destroyForcibly() } catch (_: Exception) { }
             }
         }.apply { name = "RustMC-Stop-" + session.profileId; isDaemon = true; start() }
+    }
+
+    private fun postServerEvent(profileId: String, title: String, message: String) {
+        try {
+            val base = File(filesDir, "servers/$profileId").apply { mkdirs() }
+            val safeMessage = message.replace('\n', ' ').take(500)
+            File(base, ".rustmc-events.log").appendText(
+                "${System.currentTimeMillis()} | $title | $safeMessage\n"
+            )
+            val manager = getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(
+                    NotificationChannel("mcserver-events", "Minecraft server events", NotificationManager.IMPORTANCE_DEFAULT)
+                )
+            }
+            val openApp = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra("profileId", profileId)
+            }
+            val pending = PendingIntent.getActivity(
+                this,
+                profileId.hashCode(),
+                openApp,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(this, "mcserver-events")
+            } else {
+                Notification.Builder(this)
+            }
+            manager.notify(
+                2000 + (profileId.hashCode() and 0x3ff),
+                builder.setContentTitle("RustMC Host · $title")
+                    .setContentText(profileId + ": " + safeMessage)
+                    .setSmallIcon(android.R.drawable.stat_sys_warning)
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .build()
+            )
+        } catch (_: SecurityException) {
+            // Android 13+ notification permission may be denied; the event remains in the profile log.
+        } catch (_: Exception) { }
     }
 
     private fun updateNotification() {

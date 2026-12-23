@@ -20,8 +20,41 @@ internal fun MainActivity.showBackupManager() {
         prefs.edit().putBoolean("autoBackup", checked).apply()
         if (checked) BackupScheduler.schedule(this, activeProfileId)
         else BackupScheduler.cancel(this, activeProfileId)
-        console.text = if (checked) "Daily backup scheduled for profile " + activeProfileId
-            else "Automatic backups disabled for profile " + activeProfileId
+        console.text = if (checked) "Daily local backup scheduled for profile " + activeProfileId
+            else "Automatic local backups disabled for profile " + activeProfileId
+    }
+    val cloudEnabled = CheckBox(this).apply {
+        text = "Sync a daily backup to a cloud/document folder"
+        setTextColor(Color.WHITE)
+        isChecked = prefs.getBoolean("autoCloudBackup", false)
+    }
+    cloudEnabled.setOnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean("autoCloudBackup", checked).apply()
+        if (!checked) {
+            CloudBackupScheduler.cancel(this, activeProfileId)
+            console.text = "Cloud backup sync disabled for " + activeProfileId
+        } else {
+            val destination = prefs.getString("cloudBackupTreeUri", null)
+            if (destination.isNullOrBlank()) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }, 15)
+            } else {
+                CloudBackupScheduler.schedule(this, activeProfileId)
+                console.text = "Daily cloud backup sync scheduled for " + activeProfileId
+            }
+        }
+    }
+    val chooseCloudFolder = Button(this).apply {
+        text = "Choose cloud backup folder"
+        isAllCaps = false
+        setOnClickListener {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }, 15)
+        }
     }
     AlertDialog.Builder(this).setTitle("World & server backups")
         .setView(LinearLayout(this).apply {
@@ -34,6 +67,8 @@ internal fun MainActivity.showBackupManager() {
                 setPadding(0, 0, 0, 12)
             })
             addView(enabled)
+            addView(cloudEnabled)
+            addView(chooseCloudFolder)
             addView(Button(this@showBackupManager).apply {
                 text = "Import backup ZIP from device"
                 isAllCaps = false
@@ -118,6 +153,12 @@ internal fun MainActivity.createProfileBackup() {
     Thread {
         try {
             val backup = WorldBackupManager.createBackup(this, activeProfileId)
+            RustMcEventNotifications.post(
+                this,
+                activeProfileId,
+                "Backup completed",
+                "Created ${backup.name} (${android.text.format.Formatter.formatFileSize(this, backup.length())})."
+            )
             runOnUiThread {
                 status.text = "● BACKUP COMPLETE"
                 console.text = "Created backup: " + backup.absolutePath + "\nSize: " +
@@ -155,7 +196,7 @@ internal fun MainActivity.exportBackupFile(file: File) {
 
 internal fun MainActivity.showBackupActions(backup: File) {
     AlertDialog.Builder(this).setTitle(backup.name)
-        .setItems(arrayOf("Restore this backup", "Export backup ZIP", "Delete backup")) { _, which ->
+        .setItems(arrayOf("Restore this backup", "Export backup ZIP", "Delete backup", "Import as new profile")) { _, which ->
             when (which) {
                 0 -> AlertDialog.Builder(this).setTitle("Restore server backup?")
                     .setMessage("Current server files will be overwritten where the backup contains matching files. RustMC Host will create a safety backup first.")
@@ -177,6 +218,7 @@ internal fun MainActivity.showBackupActions(backup: File) {
                         }.start()
                     }.show()
                 1 -> exportBackupFile(backup)
+                3 -> importBackupAsNewProfile(backup)
                 2 -> AlertDialog.Builder(this).setTitle("Delete backup?")
                     .setMessage("This cannot be undone.")
                     .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->

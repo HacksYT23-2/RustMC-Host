@@ -88,8 +88,19 @@ internal fun MainActivity.startServerForProfile(profileId: String) {
         console.text = "Profile " + profileId + " has no server JAR. Download software or import a JAR first."
         return
     }
+    val gameVersion = profilePrefs.getString("version", "1.21.4") ?: "1.21.4"
+    val requiredJava = JavaRuntimeSupport.recommendedMajor(gameVersion)
+    if (requiredJava != null && javaMajor < requiredJava) {
+        console.text = "Profile " + profileId + " uses Minecraft " + gameVersion +
+            " and needs Java " + requiredJava + " or newer. Selected Java: " + javaMajor
+        return
+    }
     if (!runtime.isFile || !runtime.canExecute()) {
-        console.text = "Java " + javaMajor + " is not installed for profile " + profileId
+        console.text = if (requiredJava != null && !RuntimeInstaller.isDownloadableOn(this, javaMajor)) {
+            JavaRuntimeSupport.unavailablePackageMessage(javaMajor, RuntimeInstaller.runtimeArch(this))
+        } else {
+            "Java " + javaMajor + " is not installed or executable for profile " + profileId
+        }
         return
     }
     if (!eulaAccepted) {

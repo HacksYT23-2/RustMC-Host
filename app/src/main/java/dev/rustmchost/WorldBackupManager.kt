@@ -43,6 +43,9 @@ object WorldBackupManager {
                     if (relative.split('/').any { it in excludedNames || it.startsWith(".restore-staging-") } ||
                         item.name.endsWith(".log", true) ||
                         item.name.endsWith(".part", true) ||
+                        item.name == ".scheduled-commands.pending" ||
+                        item.name.startsWith(".scheduled-commands-") ||
+                        item.name == ".scheduled-tasks.log" ||
                         Files.isSymbolicLink(item.toPath())) return@forEach
                     val entryName = relative + if (item.isDirectory) "/" else ""
                     zip.putNextEntry(ZipEntry(entryName))
@@ -166,6 +169,12 @@ class ServerBackupWorker(context: Context, params: WorkerParameters) : Worker(co
         }
         return try {
             val backup = WorldBackupManager.createBackup(applicationContext, profileId)
+            RustMcEventNotifications.post(
+                applicationContext,
+                profileId,
+                "Daily backup completed",
+                "Saved ${backup.name} (${android.text.format.Formatter.formatFileSize(applicationContext, backup.length())})."
+            )
             Result.success(Data.Builder().putString("backupPath", backup.absolutePath).build())
         } catch (_: Exception) {
             Result.retry()
