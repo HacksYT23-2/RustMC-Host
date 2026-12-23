@@ -2916,26 +2916,9 @@ class MainActivity : Activity() {
         if (selectedSoftware == "FORGE") {
             if (forgeId.isBlank() || !forgeArgs.isFile) { console.text = "Forge server installation is incomplete. Reinstall Forge."; return }
         } else if (!jar.exists()) { console.text = "Download server software or import a server JAR first."; return }
-        val requiredJava = recommendedJavaMajor(version)
-        if (requiredJava != null && javaMajor < requiredJava) {
-            console.text = "Minecraft $version requires Java $requiredJava or newer. This profile is set to Java $javaMajor. Open Java runtimes and install/select Java $requiredJava before starting."
-            return
-        }
-        if (requiredJava != null && javaMajor == requiredJava &&
-            !RuntimeInstaller.isDownloadableOn(this, requiredJava) &&
-            !RuntimeInstaller.runtimePath(this, requiredJava).let { it.isFile && it.canExecute() }) {
-            console.text = JavaRuntimeSupport.unavailablePackageMessage(requiredJava, RuntimeInstaller.runtimeArch(this))
-            return
-        }
-        val selectedJavaFile = RuntimeInstaller.runtimePath(this, javaMajor)
-        if (!selectedJavaFile.isFile || !selectedJavaFile.canExecute()) {
-            console.text = if (!RuntimeInstaller.isDownloadableOn(this, javaMajor)) {
-                JavaRuntimeSupport.unavailablePackageMessage(javaMajor, RuntimeInstaller.runtimeArch(this))
-            } else {
-                "Java $javaMajor runtime is missing or not executable. Open Java runtimes and install or repair it first."
-            }
-            return
-        }
+        // The foreground service installs or repairs the compatible runtime before launch.
+        // Keep this button path consistent with startServerForProfile() and do not reject
+        // a missing runtime before the service has a chance to repair it.
         if (!eula) { console.text = "Accept the EULA in settings first."; return }
         writeProperties()
         val intent = Intent(this, MinecraftServerService::class.java)
