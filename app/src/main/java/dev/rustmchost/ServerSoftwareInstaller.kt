@@ -89,7 +89,7 @@ object ServerSoftwareInstaller {
     }
 
     private fun paperSupportedVersions(): Set<String> {
-        val root = JSONObject(getText("$PAPER_API/projects/paper/versions"))
+        val root = JSONObject(getText("$PAPER_API/projects/paper"))
         val groups = root.optJSONObject("versions")
             ?: throw IllegalStateException("PaperMC version catalog has no versions field")
         val supported = linkedSetOf<String>()
