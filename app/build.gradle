@@ -12,8 +12,21 @@ android {
         applicationId 'dev.rustmchost'
         minSdk 26
         targetSdk 28  // must stay <=28: Android 10+ blocks exec() from app storage for newer targets
-        versionCode 10
-        versionName '0.4.4-beta.2'
+        versionCode 11
+        versionName '0.4.5-beta.1'
+    }
+    // Updates only install over an app signed with the same key. CI supplies it from
+    // repository secrets; without them the usual per-machine debug key is used.
+    def keystorePath = System.getenv('RUSTMC_KEYSTORE_FILE')
+    if (keystorePath) {
+        signingConfigs {
+            debug {
+                storeFile file(keystorePath)
+                storePassword System.getenv('RUSTMC_KEYSTORE_PASSWORD')
+                keyAlias 'rustmc'
+                keyPassword System.getenv('RUSTMC_KEYSTORE_PASSWORD')
+            }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

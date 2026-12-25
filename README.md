@@ -100,3 +100,11 @@ Download `rustmc-host-debug-apk` from a successful GitHub Actions run. For local
 - `app/`: Android manager, server software and runtime installers, foreground process service
 - `rust-core/`: Rust profile/state validation scaffold
 - `.github/workflows/android.yml`: Android APK and Rust CI
+
+## Plugins, mods and app updates
+
+- Tools → Plugins & mods browses Modrinth by category, filtered to the profile's server software and Minecraft version. It installs required add-ons too, verifies checksums and removes files.
+- The Updates screen installs newer versioned releases from GitHub (nightlies are not offered). To publish one, raise `versionName` and `versionCode` in `app/build.gradle` and push to the `prerelease` branch.
+- Updates install only if releases share a signing key. Create it once, keep it private, and never commit it:
+  `keytool -genkeypair -keystore rustmc.keystore -alias rustmc -keyalg RSA -keysize 3072 -validity 10000`
+  Add its base64 text as the repository secret `RUSTMC_KEYSTORE_BASE64` and its password as `RUSTMC_KEYSTORE_PASSWORD`.
