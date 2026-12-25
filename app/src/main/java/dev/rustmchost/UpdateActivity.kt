@@ -28,6 +28,8 @@ class UpdateActivity : Activity() {
     private lateinit var installButton: Button
     private var release: UpdateChecker.Release? = null
     private var busy = false
+    private var resumed = false
+    private var pendingConfirm: Intent? = null
 
     private val installResult = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -35,7 +37,10 @@ class UpdateActivity : Activity() {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     @Suppress("DEPRECATION")
                     val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                    if (confirm != null) startActivity(confirm)
+                    // Android blocks the dialog while the app is in the background.
+                    if (confirm != null) {
+                        if (resumed) startActivity(confirm) else pendingConfirm = confirm
+                    }
                     finishInstall("Confirm the update in the Android dialog.")
                 }
                 PackageInstaller.STATUS_SUCCESS -> finishInstall("Update installed.")
@@ -70,7 +75,7 @@ class UpdateActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(28))
         }
-        page.addView(button("‹ Back") { finish() }, LinearLayout.LayoutParams(-2, -2))
+        page.addView(button("‹ Back") { leave() }, LinearLayout.LayoutParams(-2, -2))
         page.addView(label("Updates", 24f, Color.WHITE))
         page.addView(label("Installed version: " + UpdateChecker.installedVersion(this), 13f, Color.LTGRAY))
         status = label("", 14f, Color.WHITE)
@@ -97,6 +102,27 @@ class UpdateActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(installResult, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(installResult, filter)
         check()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        pendingConfirm?.let {
+            pendingConfirm = null
+            startActivity(it)
+        }
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    @Deprecated("Activity back handling")
+    override fun onBackPressed() = leave()
+
+    private fun leave() {
+        if (busy) status.text = "Please wait for the update to finish downloading." else finish()
     }
 
     override fun onDestroy() {

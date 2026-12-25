@@ -104,6 +104,8 @@ object PluginCatalog {
         fun visit(release: Release, depth: Int) {
             if (depth > 8) throw IOException("The dependency chain is too deep")
             for (dependency in release.required) {
+                // A requirement naming neither is hosted outside Modrinth.
+                if (dependency.projectId.isBlank() && dependency.versionId.isBlank()) continue
                 if (dependency.projectId in seen || dependency.projectId in installed) continue
                 val needed = (if (dependency.versionId.isNotBlank()) release(dependency.versionId)
                     else releases(dependency.projectId, target, gameVersion).let { preferred(it) })
@@ -121,8 +123,34 @@ object PluginCatalog {
     fun preferred(releases: List<Release>): Release? =
         releases.firstOrNull { it.type == "release" } ?: releases.firstOrNull()
 
+    /** Matches jars by checksum to their Modrinth project, however they were added. */
+    fun identify(folder: File): Map<String, String> {
+        val jars = folder.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".jar", true) }
+        if (jars.isEmpty()) return emptyMap()
+        val byHash = jars.associateBy { sha1(it) }
+        val body = JSONObject().put("algorithm", "sha1").put("hashes", JSONArray(byHash.keys.toList()))
+        val connection = URL("$API/version_files").openConnection() as HttpURLConnection
+        connection.connectTimeout = 20000
+        connection.readTimeout = 60000
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("User-Agent", "HacksYT23-2/RustMC-Host (https://github.com/HacksYT23-2/RustMC-Host)")
+        return try {
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (connection.responseCode !in 200..299) throw IOException("Modrinth returned HTTP ${connection.responseCode}")
+            val found = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            found.keys().asSequence().mapNotNull { hash ->
+                val project = found.getJSONObject(hash).optString("project_id")
+                byHash[hash]?.takeIf { project.isNotBlank() }?.let { project to it.name }
+            }.toMap()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /** Downloads into [folder], verifying the checksum. Never overwrites a different file. */
-    fun download(release: Release, folder: File): File {
+    fun download(release: Release, folder: File, ownedName: String?, checkStopped: () -> Unit): File {
         if (!release.url.startsWith(CDN)) throw IOException("Unexpected download address")
         if (!PluginRules.safeFileName(release.fileName)) throw IOException("Unsafe file name")
         if (!release.sha1.matches(Regex("[0-9a-f]{40}"))) throw IOException("No checksum for " + release.fileName)
@@ -130,7 +158,9 @@ object PluginCatalog {
         val destination = File(folder, release.fileName)
         if (destination.exists()) {
             if (sha1(destination) == release.sha1) return destination
-            throw IOException("A different file named ${release.fileName} already exists")
+            if (release.fileName != ownedName) {
+                throw IOException("A different file named ${release.fileName} already exists")
+            }
         }
         val partial = File(folder, release.fileName + ".part")
         val connection = open(release.url)
@@ -149,6 +179,7 @@ object PluginCatalog {
                 }
             }
             if (sha1(partial) != release.sha1) throw IOException("Checksum mismatch for " + release.fileName)
+            checkStopped()
             if (!partial.renameTo(destination)) throw IOException("Could not save " + release.fileName)
             return destination
         } finally {

@@ -346,15 +346,29 @@ class PluginBrowserActivity : Activity() {
         summary.text = "Installing ${item.title}…"
         val destination = folder
         val store = record
-        val installed = installedIds()
+        val known = installedIds()
+        // Requirements must suit this server even when browsing other versions.
+        val serverVersion = gameVersion.ifBlank { null }
+        fun checkStopped() {
+            val state = profileRuntimeState(this, profileId)
+            if (state == "RUNNING" || state == "RESTARTING") {
+                throw java.io.IOException("The server was started. Stop it and try again.")
+            }
+        }
         Thread {
             val result = runCatching {
-                val steps = PluginCatalog.plan(chosen, target, version, installed)
+                PluginCatalog.identify(destination).forEach { (project, name) ->
+                    store.edit().putString(project, name).apply()
+                }
+                val installed = known + store.all.filter { (_, name) -> name is String && File(destination, name).isFile }.keys
+                val steps = PluginCatalog.plan(chosen, target, serverVersion, installed)
                 steps.forEach { release ->
+                    checkStopped()
                     val old = store.getString(release.projectId, null)
-                    val file = PluginCatalog.download(release, destination)
+                    val file = PluginCatalog.download(release, destination, old) { checkStopped() }
                     // Two versions of one plugin would both load, so drop the one being replaced.
                     if (old != null && old != file.name && PluginRules.safeFileName(old)) {
+                        checkStopped()
                         val previous = File(destination, old)
                         if (previous.exists() && !previous.delete()) {
                             file.delete()

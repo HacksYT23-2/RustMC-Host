@@ -11,7 +11,7 @@ import java.security.MessageDigest
 /** Finds and downloads newer APKs from this project's GitHub releases. */
 object UpdateChecker {
     const val RELEASES_PAGE = "https://github.com/HacksYT23-2/RustMC-Host/releases"
-    private const val API = "https://api.github.com/repos/HacksYT23-2/RustMC-Host/releases?per_page=20"
+    private const val API = "https://api.github.com/repos/HacksYT23-2/RustMC-Host/releases?per_page=100&page="
     private const val DOWNLOAD_PREFIX = "https://github.com/HacksYT23-2/RustMC-Host/releases/download/"
     private const val MAX_APK_BYTES = 300L * 1024 * 1024
 
@@ -22,7 +22,18 @@ object UpdateChecker {
 
     /** The newest published release (betas included) that has a verifiable APK, or null. */
     fun latest(): Release? {
-        val releases = JSONArray(fetchText(API))
+        var best: Release? = null
+        // Daily nightlies are skipped, so keep reading until a versioned release turns up.
+        var page = 1
+        while (best == null && page <= 10) {
+            val releases = JSONArray(fetchText(API + page++))
+            if (releases.length() == 0) break
+            best = newest(releases)
+        }
+        return best
+    }
+
+    private fun newest(releases: JSONArray): Release? {
         var best: Release? = null
         for (i in 0 until releases.length()) {
             val item = releases.getJSONObject(i)
