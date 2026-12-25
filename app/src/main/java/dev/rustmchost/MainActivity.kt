@@ -25,6 +25,7 @@ class MainActivity : Activity() {
     internal lateinit var console: TextView
     internal lateinit var metrics: TextView
     internal lateinit var commandInput: EditText
+    private lateinit var updateNotice: Button
     internal var heap = "2G"
     internal var port = "25565"
     internal var serverName = "RustMC Server"
@@ -219,6 +220,9 @@ class MainActivity : Activity() {
         hero.addView(label("Keep your worlds, runtime and server settings organized in one place.", 12f, softText).apply {
             setPadding(0, dp(15), 0, 0)
         })
+        updateNotice = actionButton("", accent) { openUpdates() }.apply { visibility = android.view.View.GONE }
+        home.addView(updateNotice, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) })
+
         home.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
 
         home.addView(section("Active server"))
@@ -258,7 +262,9 @@ class MainActivity : Activity() {
         val toolsRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(toolsRow,
             actionButton("Backups") { showBackupManager() },
-            actionButton("Mods & plugins", Color.rgb(65, 37, 47)) { openModrinthBrowser() })
+            actionButton("Modpacks & packs") { openModrinthBrowser() })
+        tools.addView(actionButton("🧩  Plugins & mods", Color.rgb(65, 37, 47)) { openPluginBrowser() },
+            LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(10) })
         tools.addView(toolsRow)
         val adminRow = row().apply { setPadding(0, dp(10), 0, 0) }
         addPair(adminRow,
@@ -274,10 +280,10 @@ class MainActivity : Activity() {
         tools.addView(section("App updates"))
         val updateCard = card()
         updateCard.addView(label("Installed version: " + BuildConfig.VERSION_NAME, 12f, softText))
-        updateCard.addView(label("Check GitHub Releases for a newer RustMC Host build.", 12f, softText).apply {
+        updateCard.addView(label("Check for, download and install newer RustMC Host releases.", 12f, softText).apply {
             setPadding(0, dp(8), 0, dp(8))
         })
-        updateCard.addView(actionButton("Check for updates", Color.rgb(65, 37, 47)) { checkForAppUpdate() },
+        updateCard.addView(actionButton("Check for updates", Color.rgb(65, 37, 47)) { openUpdates() },
             LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
         tools.addView(updateCard, LinearLayout.LayoutParams(-1, -2))
 
@@ -355,6 +361,8 @@ class MainActivity : Activity() {
         }
         refreshProfile()
         setContentView(root)
+        showUpdateNotice()
+        checkForUpdateQuietly()
         restoreActiveProfileState()
         if (prefs.getBoolean("autoStartOnLaunch", false) &&
             profileRuntimeState(activeProfileId) !in listOf("RUNNING", "RESTARTING")) {
@@ -363,92 +371,31 @@ class MainActivity : Activity() {
     }
 
 
-    internal fun checkForAppUpdate() {
-        val progress = AlertDialog.Builder(this)
-            .setTitle("App updates")
-            .setMessage("Checking GitHub Releases…")
-            .setCancelable(false)
-            .create()
-        progress.show()
+    private fun openUpdates() {
+        startActivity(Intent(this, UpdateActivity::class.java))
+    }
 
+    private fun showUpdateNotice() {
+        val version = UpdatePrefs.available(this)
+        updateNotice.text = "Update available: $version"
+        updateNotice.visibility = if (version == null) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
+    /** At most once a day. Failures are ignored; the Updates screen reports them. */
+    private fun checkForUpdateQuietly() {
+        if (!UpdatePrefs.due(this)) return
         Thread {
-            var title = "RustMC Host is up to date"
-            var message = ""
-            var actionLabel = "Open releases"
-            var releaseUrl = "https://github.com/HacksYT23-2/RustMC-Host/releases"
-            var updateAvailable = false
-            var failed = false
-
-            try {
-                val url = java.net.URL("https://api.github.com/repos/HacksYT23-2/RustMC-Host/releases/latest")
-                val connection = url.openConnection() as java.net.HttpURLConnection
-                connection.connectTimeout = 10000
-                connection.readTimeout = 10000
-                connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "RustMC-Host-Android")
-
-                val responseCode = connection.responseCode
-                if (responseCode == java.net.HttpURLConnection.HTTP_NOT_FOUND) {
-                    title = "No releases published yet"
-                    message = "There isn't a published GitHub release to check yet. Check again after a release is published."
-                } else if (responseCode !in 200..299) {
-                    throw java.io.IOException("GitHub returned HTTP $responseCode")
-                } else {
-                    val body = connection.inputStream.bufferedReader().use { it.readText() }
-                    val json = org.json.JSONObject(body)
-                    val tag = json.optString("tag_name", "").removePrefix("v")
-                    val notes = json.optString("body", "No release notes provided.").take(1200)
-                    releaseUrl = json.optString("html_url", releaseUrl)
-                    updateAvailable = tag.isNotBlank() && isVersionNewer(tag, BuildConfig.VERSION_NAME)
-                    title = if (updateAvailable) "Update available: $tag" else "RustMC Host is up to date"
-                    message = if (tag.isBlank()) {
-                        "GitHub returned a release without a version tag."
-                    } else {
-                        "Installed: ${BuildConfig.VERSION_NAME}\nLatest: $tag\n\n$notes"
-                    }
-                    actionLabel = if (updateAvailable) "View update" else "Open releases"
-                }
-                connection.disconnect()
-            } catch (e: Exception) {
-                failed = true
-                title = "Update check failed"
-                message = "Couldn't reach GitHub Releases. Check your internet connection and try again.\n\n${e.message ?: "Unknown error"}"
-            }
-
-            runOnUiThread {
-                progress.dismiss()
-                val dialog = AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setMessage(message)
-                if (failed) {
-                    dialog.setPositiveButton("OK", null)
-                } else {
-                    dialog.setPositiveButton(actionLabel) { _, _ ->
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(releaseUrl)))
-                    }
-                    dialog.setNegativeButton("Close", null)
-                }
-                dialog.show()
+            runCatching {
+                val found = UpdateChecker.latest()
+                UpdatePrefs.remember(this, found?.takeIf { UpdateChecker.isNewer(this, it) }?.version)
+                runOnUiThread { showUpdateNotice() }
             }
         }.start()
     }
 
-    internal fun isVersionNewer(latest: String, installed: String): Boolean {
-        fun parseVersion(value: String): Pair<List<Int>, Boolean>? {
-            val pieces = value.removePrefix("v").split("-", limit = 2)
-            val numbers = pieces[0].split(".").map { it.toIntOrNull() ?: return null }
-            return Pair(numbers, pieces.size == 1)
-        }
-
-        val remote = parseVersion(latest) ?: return false
-        val local = parseVersion(installed) ?: return false
-        for (index in 0 until maxOf(remote.first.size, local.first.size)) {
-            val remotePart = remote.first.getOrElse(index) { 0 }
-            val localPart = local.first.getOrElse(index) { 0 }
-            if (remotePart != localPart) return remotePart > localPart
-        }
-        // A stable release outranks a beta with the same numeric version.
-        return remote.second && !local.second
+    private fun openPluginBrowser() {
+        startActivity(Intent(this, PluginBrowserActivity::class.java)
+            .putExtra(PluginBrowserActivity.EXTRA_PROFILE, activeProfileId))
     }
 
     internal fun profileRuntimeState(profileId: String): String {
@@ -500,7 +447,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
-    override fun onResume() { super.onResume(); if (watching) handler.postDelayed(poller, 500) }
+    override fun onResume() { super.onResume(); refreshProfile(); showUpdateNotice(); if (watching) handler.postDelayed(poller, 500) }
 
     internal fun manageProfiles() {
         val ids = profileRegistry.getStringSet("ids", setOf("default"))?.toList()?.sorted() ?: listOf("default")

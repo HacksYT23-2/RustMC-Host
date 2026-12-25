@@ -25,6 +25,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Load signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RUSTMC_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RUSTMC_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/rustmc.keystore"
+            echo "RUSTMC_KEYSTORE_FILE=$RUNNER_TEMP/rustmc.keystore" >> "$GITHUB_ENV"
+            echo "RUSTMC_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing secrets set. This APK cannot be installed over earlier builds."
+          fi
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Verify packaged Android C++ runtimes
