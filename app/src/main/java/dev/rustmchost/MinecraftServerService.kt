@@ -155,17 +155,7 @@ class MinecraftServerService : Service() {
             env["JAVA_HOME"] = runtimeHome.absolutePath
             env["JRE_HOME"] = runtimeHome.absolutePath
             env["PATH"] = File(runtimeHome, "bin").absolutePath + File.pathSeparator + (env["PATH"] ?: "")
-            val libraryPaths = listOf(
-                nativeLibraryDir,
-                File(runtimeHome, "lib").absolutePath,
-                File(runtimeHome, "lib/server").absolutePath,
-                File(runtimeHome, "lib/jli").absolutePath,
-                File(runtimeHome, "jre/lib").absolutePath,
-                File(runtimeHome, "jre/lib/server").absolutePath,
-                File(runtimeHome, "jre/lib/jli").absolutePath,
-                env["LD_LIBRARY_PATH"]
-            ).filterNotNull().filter { it.isNotBlank() }.distinct()
-            env["LD_LIBRARY_PATH"] = libraryPaths.joinToString(File.pathSeparator)
+            env["LD_LIBRARY_PATH"] = RuntimeInstaller.libraryPath(this, runtimeHome, env["LD_LIBRARY_PATH"])
             logFile.appendText("[Host] Native library path: " + env["LD_LIBRARY_PATH"] + "\n")
 
             var restartCount = 0

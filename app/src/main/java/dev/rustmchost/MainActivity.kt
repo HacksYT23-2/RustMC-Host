@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     internal val jar get() = File(serverDir, "server.jar")
     internal val handler = Handler(Looper.getMainLooper())
     internal var watching = false
+    internal var showTab: (Int) -> Unit = {}
     internal var baseline = 0
     internal var versionPickerDialog: AlertDialog? = null
     internal var exportPendingFile: File? = null
@@ -192,7 +193,12 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(7), dp(12), dp(7))
             })
         }
-        page.addView(brandRow, LinearLayout.LayoutParams(-1, dp(52)))
+        brandRow.setPadding(dp(18), dp(12), dp(18), dp(8))
+        root.addView(brandRow, LinearLayout.LayoutParams(-1, -2))
+        val tabNames = listOf("Home", "Setup", "Console", "Tools")
+        val pages = tabNames.map { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+        val (home, setup, consoleTab, tools) = pages
+        pages.forEach { page.addView(it, LinearLayout.LayoutParams(-1, -2)) }
 
         val hero = card().apply {
             setPadding(dp(20), dp(20), dp(20), dp(20))
@@ -213,9 +219,9 @@ class MainActivity : Activity() {
         hero.addView(label("Keep your worlds, runtime and server settings organized in one place.", 12f, softText).apply {
             setPadding(0, dp(15), 0, 0)
         })
-        page.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
+        home.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
 
-        page.addView(section("Active server"))
+        home.addView(section("Active server"))
         val profileCard = card()
         info = label("", 12f, softText).apply { setLineSpacing(dp(3).toFloat(), 1f) }
         profileCard.addView(info)
@@ -224,9 +230,48 @@ class MainActivity : Activity() {
             setPadding(dp(13), dp(12), dp(13), dp(12))
         }
         profileCard.addView(metrics, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
-        page.addView(profileCard, LinearLayout.LayoutParams(-1, -2))
+        home.addView(profileCard, LinearLayout.LayoutParams(-1, -2))
 
-        page.addView(section("App updates"))
+        home.addView(section("Power"))
+        val powerRow = row()
+        addPair(powerRow,
+            actionButton("▶   Start server", Color.rgb(35, 112, 79)) { startServer() },
+            actionButton("■   Stop server", Color.rgb(120, 48, 58)) { stopServer() })
+        home.addView(powerRow)
+
+        setup.addView(section("Server setup"))
+        val profileRow = row()
+        addPair(profileRow,
+            actionButton("Server manager") { manageProfiles() },
+            actionButton("Browse files") { startActivity(Intent(this, FileManagerActivity::class.java).putExtra(FileManagerActivity.EXTRA_PROFILE, activeProfileId)) })
+        setup.addView(profileRow)
+        val softwareRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(softwareRow,
+            actionButton("Download software", Color.rgb(65, 37, 47)) { downloadServerSoftware() },
+            actionButton("Import server JAR") { importJar() })
+        setup.addView(softwareRow)
+        val setupRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(setupRow,
+            actionButton("Java runtimes") { installRuntime() },
+            actionButton("Settings") { settings() })
+        setup.addView(setupRow)
+        val toolsRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(toolsRow,
+            actionButton("Backups") { showBackupManager() },
+            actionButton("Mods & plugins", Color.rgb(65, 37, 47)) { openModrinthBrowser() })
+        tools.addView(toolsRow)
+        val adminRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(adminRow,
+            actionButton("Player management") { managePlayers() },
+            actionButton("Health & diagnostics") { showDiagnostics() })
+        tools.addView(adminRow)
+        val monitorRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        addPair(monitorRow,
+            actionButton("Live performance") { showPerformanceMonitor() },
+            actionButton("World manager") { showWorldManager() })
+        tools.addView(monitorRow)
+
+        tools.addView(section("App updates"))
         val updateCard = card()
         updateCard.addView(label("Installed version: " + BuildConfig.VERSION_NAME, 12f, softText))
         updateCard.addView(label("Check GitHub Releases for a newer RustMC Host build.", 12f, softText).apply {
@@ -234,48 +279,9 @@ class MainActivity : Activity() {
         })
         updateCard.addView(actionButton("Check for updates", Color.rgb(65, 37, 47)) { checkForAppUpdate() },
             LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
-        page.addView(updateCard, LinearLayout.LayoutParams(-1, -2))
-        
-        page.addView(section("Server controls"))
-        val profileRow = row()
-        addPair(profileRow,
-            actionButton("Server manager") { manageProfiles() },
-            actionButton("Browse files") { startActivity(Intent(this, FileManagerActivity::class.java).putExtra(FileManagerActivity.EXTRA_PROFILE, activeProfileId)) })
-        page.addView(profileRow)
-        val softwareRow = row().apply { setPadding(0, dp(10), 0, 0) }
-        addPair(softwareRow,
-            actionButton("Download software", Color.rgb(65, 37, 47)) { downloadServerSoftware() },
-            actionButton("Import server JAR") { importJar() })
-        page.addView(softwareRow)
-        val setupRow = row().apply { setPadding(0, dp(10), 0, 0) }
-        addPair(setupRow,
-            actionButton("Java runtimes") { installRuntime() },
-            actionButton("Settings") { settings() })
-        page.addView(setupRow)
-        val toolsRow = row().apply { setPadding(0, dp(10), 0, 0) }
-        addPair(toolsRow,
-            actionButton("Backups") { showBackupManager() },
-            actionButton("Mods & plugins", Color.rgb(65, 37, 47)) { openModrinthBrowser() })
-        page.addView(toolsRow)
-        val adminRow = row().apply { setPadding(0, dp(10), 0, 0) }
-        addPair(adminRow,
-            actionButton("Player management") { managePlayers() },
-            actionButton("Health & diagnostics") { showDiagnostics() })
-        page.addView(adminRow)
-        val monitorRow = row().apply { setPadding(0, dp(10), 0, 0) }
-        addPair(monitorRow,
-            actionButton("Live performance") { showPerformanceMonitor() },
-            actionButton("World manager") { showWorldManager() })
-        page.addView(monitorRow)
+        tools.addView(updateCard, LinearLayout.LayoutParams(-1, -2))
 
-        page.addView(section("Power"))
-        val powerRow = row()
-        addPair(powerRow,
-            actionButton("▶   Start server", Color.rgb(35, 112, 79)) { startServer() },
-            actionButton("■   Stop server", Color.rgb(120, 48, 58)) { stopServer() })
-        page.addView(powerRow)
-
-        page.addView(section("Live console"))
+        consoleTab.addView(section("Live console"))
         val consoleCard = card()
         console = label("No server output yet. Download or import server software, install Java, then start your server.", 12f, Color.rgb(197, 207, 221)).apply {
             typeface = android.graphics.Typeface.MONOSPACE
@@ -288,7 +294,7 @@ class MainActivity : Activity() {
             addView(console)
         }
         consoleCard.addView(consoleScroll, LinearLayout.LayoutParams(-1, dp(260)))
-        page.addView(consoleCard)
+        consoleTab.addView(consoleCard)
 
         commandInput = EditText(this).apply {
             hint = "Enter a server command..."
@@ -313,21 +319,35 @@ class MainActivity : Activity() {
                 }
             }
         }
-        page.addView(commandInput, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
-        page.addView(actionButton("Send command", accent) { sendServerCommand() },
+        consoleTab.addView(commandInput, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+        consoleTab.addView(actionButton("Send command", accent) { sendServerCommand() },
             LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
         val quickCommandRow = row().apply { setPadding(0, dp(8), 0, 0) }
         addPair(quickCommandRow,
             actionButton("List players") { sendCommandToService("list") },
             actionButton("Save world") { sendCommandToService("save-all flush") })
-        page.addView(quickCommandRow)
-        page.addView(actionButton("Command history", surfaceRaised) { showCommandHistory() },
+        consoleTab.addView(quickCommandRow)
+        consoleTab.addView(actionButton("Command history", surfaceRaised) { showCommandHistory() },
             LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-        page.addView(actionButton("Refresh console", surfaceRaised) { refreshLog() },
+        consoleTab.addView(actionButton("Refresh console", surfaceRaised) { refreshLog() },
             LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
 
         scrollRoot.addView(page)
         root.addView(scrollRoot, LinearLayout.LayoutParams(-1, 0, 1f))
+        val tabBar = row().apply { setBackgroundColor(surface); setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        val tabButtons = mutableListOf<Button>()
+        showTab = { selected ->
+            pages.forEachIndexed { i, v -> v.visibility = if (i == selected) android.view.View.VISIBLE else android.view.View.GONE }
+            tabButtons.forEachIndexed { i, b -> b.background = rounded(if (i == selected) accent else surface, 18) }
+            scrollRoot.scrollTo(0, 0)
+        }
+        tabNames.forEachIndexed { i, name ->
+            val tab = actionButton(name, surface) { showTab(i) }
+            tabButtons.add(tab)
+            tabBar.addView(tab, LinearLayout.LayoutParams(0, dp(52), 1f))
+        }
+        root.addView(tabBar, LinearLayout.LayoutParams(-1, -2))
+        showTab(0)
         root.setOnApplyWindowInsetsListener { v, insets ->
             @Suppress("DEPRECATION")
             v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
@@ -542,6 +562,7 @@ class MainActivity : Activity() {
     internal fun startServerForProfile(profileId: String) {
         if (!profileId.matches(Regex("[a-z0-9_-]{1,32}"))) return
         val profilePrefs = getSharedPreferences("profile_" + profileId, MODE_PRIVATE)
+        if (profileId == activeProfileId) showTab(2)
         val base = File(filesDir, "servers/" + profileId).apply { mkdirs() }
         val software = profilePrefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val forgeId = profilePrefs.getString("forgeId", "") ?: ""
@@ -804,30 +825,51 @@ class MainActivity : Activity() {
                 val type = kinds[picker.selectedItemPosition].uppercase()
                 val gameVersion = mcVersion.text.toString().trim()
                 if (gameVersion.isBlank()) { console.text = "Enter a Minecraft version."; return@setPositiveButton }
-                val javaPath = RuntimeInstaller.runtimePath(this, javaMajor)
-                if (type == "FORGE" && !javaPath.exists()) {
-                    console.text = "Install Java $javaMajor first. Forge installation runs its installer using this runtime."
-                    return@setPositiveButton
-                }
                 status.text = "● INSTALLING $type"
                 console.text = "Preparing $type $gameVersion…"
+                showTab(2)
+                val targetPrefs = prefs
+                val targetDir = serverDir
+                val targetProfile = activeProfileId
+                val major = recommendedJavaMajor(gameVersion) ?: javaMajor
                 Thread {
+                    val report: (String) -> Unit = { message -> runOnUiThread { console.text = message } }
+                    var step = "Server download"
                     try {
+                        fun setUpJava() {
+                            step = "Java $major setup"
+                            if (major in RuntimeInstaller.downloadableMajors) RuntimeInstaller.install(this, major, report)
+                            targetPrefs.edit().putInt("javaMajor", major).apply()
+                        }
+                        if (type == "FORGE") setUpJava()
+                        step = "Server download"
                         val result = ServerSoftwareInstaller.install(
                             this, type, gameVersion, forgeBuild.text.toString().trim(),
-                            serverDir, if (type == "FORGE") javaPath else null
-                        ) { message -> runOnUiThread { console.text = message } }
+                            targetDir, if (type == "FORGE") RuntimeInstaller.runtimePath(this, major) else null, report
+                        )
+                        targetPrefs.edit().putString("software", result.software)
+                            .putString("forgeId", result.forgeId ?: "").putString("version", result.minecraftVersion).apply()
+                        if (type != "FORGE") setUpJava()
                         runOnUiThread {
-                            version = result.minecraftVersion
-                            prefs.edit().putString("software", result.software)
-                                .putString("forgeId", result.forgeId ?: "").putString("version", version).apply()
-                            writeProperties()
+                            if (activeProfileId == targetProfile) {
+                                version = result.minecraftVersion
+                                javaMajor = major
+                                writeProperties()
+                                refreshProfile()
+                            }
                             status.text = "● $type INSTALLED"
-                            refreshProfile()
-                            console.text = "$type $version installed in ${serverDir.absolutePath}"
+                            console.text = "$type ${result.minecraftVersion} installed with Java $major selected."
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { status.text = "● DOWNLOAD FAILED"; console.text = "Server software error: ${e.message}" }
+                        runOnUiThread {
+                            if (activeProfileId == targetProfile) {
+                                version = targetPrefs.getString("version", version) ?: version
+                                writeProperties()
+                                refreshProfile()
+                            }
+                            status.text = "● INSTALL FAILED"
+                            console.text = "$step failed: ${e.message}"
+                        }
                     }
                 }.start()
             }.show()
@@ -2811,6 +2853,7 @@ class MainActivity : Activity() {
     }
 
     internal fun startServer() {
+        showTab(2)
         val selectedSoftware = prefs.getString("software", "CUSTOM") ?: "CUSTOM"
         val forgeId = prefs.getString("forgeId", "") ?: ""
         val forgeArgs = File(serverDir, "libraries/net/minecraftforge/forge/$forgeId/unix_args.txt")

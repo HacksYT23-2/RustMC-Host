@@ -272,27 +272,34 @@ object RuntimeInstaller {
         }
     }
 
+    /** LD_LIBRARY_PATH for a Java runtime, shared by the startup check, Forge installer and server. */
+    fun libraryPath(context: Context, runtimeHome: File, inherited: String?): String {
+        val folders = mutableListOf("lib", "lib/server", "lib/jli", "jre/lib", "jre/lib/server", "jre/lib/jli")
+        // Java 8 builds keep their libraries under a per-architecture folder.
+        for (arch in listOf("aarch64", "aarch32", "arm", "amd64", "i386")) {
+            for (base in listOf("lib/$arch", "jre/lib/$arch")) folders += listOf(base, "$base/server", "$base/jli")
+        }
+        return (listOf(context.applicationInfo.nativeLibraryDir) +
+            folders.map { File(runtimeHome, it).absolutePath } + inherited)
+            .filterNotNull().filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
+    }
+
     private fun verifyRuntime(context: Context, java: File, major: Int, progress: (String) -> Unit) {
         progress("Testing Java " + major + " executable and Android linker…")
         val runtimeHome = java.parentFile?.parentFile
             ?: throw IllegalStateException("Cannot determine Java runtime home")
         val builder = ProcessBuilder(java.absolutePath, "-version").redirectErrorStream(true)
         val environment = builder.environment()
-        val paths = listOf(
-            context.applicationInfo.nativeLibraryDir,
-            File(runtimeHome, "lib").absolutePath,
-            File(runtimeHome, "lib/server").absolutePath,
-            environment["LD_LIBRARY_PATH"]
-        ).filterNotNull().filter { it.isNotBlank() }.distinct()
-        environment["LD_LIBRARY_PATH"] = paths.joinToString(File.pathSeparator)
+        environment["LD_LIBRARY_PATH"] = libraryPath(context, runtimeHome, environment["LD_LIBRARY_PATH"])
 
         val process = try {
             builder.start()
         } catch (e: Exception) {
             throw IllegalStateException("Java " + major + " was downloaded and extracted, but Android could not launch it: " + e.message)
         }
+        val output = StringBuffer()
         val reader = Thread {
-            try { process.inputStream.bufferedReader().use { it.readText() } } catch (_: Exception) { }
+            try { process.inputStream.bufferedReader().forEachLine { output.appendLine(it) } } catch (_: Exception) { }
         }.apply { isDaemon = true; start() }
         val exitCode = try {
             if (!process.waitFor(45, TimeUnit.SECONDS)) {
@@ -308,7 +315,7 @@ object RuntimeInstaller {
         if (exitCode != 0) {
             throw IllegalStateException(
                 "Java " + major + " executable failed its startup check (exit " + exitCode +
-                    "). Check the runtime ABI and Android linker libraries."
+                    "). Output:\n" + output.toString().takeLast(1500)
             )
         }
     }
@@ -321,6 +328,12 @@ object RuntimeInstaller {
         val arch = info.architecture
         val java = runtimePath(context, major)
         if (java.isFile && java.canExecute()) {
+            try {
+                verifyRuntime(context, java, major, progress)
+            } catch (e: Exception) {
+                java.parentFile?.parentFile?.deleteRecursively()
+                throw IllegalStateException(e.message + "\nThe broken copy was removed. Install again to re-download it.")
+            }
             progress("Java " + major + " " + arch + " runtime is already installed")
             return
         }
