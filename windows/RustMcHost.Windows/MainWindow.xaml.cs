@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly ServerSoftwareInstaller _softwareInstaller = new();
     private readonly MinecraftCatalogService _catalog = new();
     private readonly BackupService _backups;
+    private readonly WorldArchiveService _worldArchives;
     private readonly FileManagerService _fileManager = new();
     private readonly ModrinthService _modrinth = new();
     private readonly ModrinthModpackInstaller _modpackInstaller = new();
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
         _active = _profiles.FirstOrDefault(p => p.Id == _store.GetActiveId()) ?? _profiles[0];
         _store.SetActive(_active.Id);
         _backups = new BackupService(_store);
+        _worldArchives = new WorldArchiveService(_store);
         _processes = new ServerProcessManager(_store);
         _processes.OutputReceived += OnServerOutput;
         _processes.StatusChanged += OnStatusChanged;
@@ -440,15 +442,20 @@ public partial class MainWindow : Window
 
     private UIElement BuildWorlds()
     {
-        var root = Page("World manager", "World discovery uses level.dat. Stop the server before switching, duplicating or deleting worlds.");
+        var root = Page("World manager", "Switch, inspect, import, export and manage world folders. Stop the server before changing worlds.");
         _worldList = new ListBox { Height = 360, Background = new SolidColorBrush(Color.FromRgb(9, 13, 20)), Foreground = Brushes.White, BorderBrush = CardBorder };
-        var actions = Row(
-            Action("Refresh", (_, _) => RefreshWorlds()),
+        var actions = new StackPanel();
+        actions.Children.Add(Row(
+            Action("Import world ZIP…", (_, _) => ImportWorldZip()),
+            Action("Export selected ZIP…", (_, _) => ExportSelectedWorld()),
+            Action("Refresh", (_, _) => RefreshWorlds())));
+        actions.Children.Add(Row(
             Action("Set selected as active", (_, _) => SetSelectedWorld(), true),
             Action("Duplicate", (_, _) => DuplicateSelectedWorld()),
-            Action("Delete", (_, _) => DeleteSelectedWorld()));
-        root.Children.Add(Card("WORLDS IN " + _active.Id, new StackPanel { Children = { actions, _worldList } },
-            "The active world is " + _active.LevelName + ". Export or back up your server before destructive changes."));
+            Action("Delete", (_, _) => DeleteSelectedWorld())));
+        actions.Children.Add(_worldList);
+        root.Children.Add(Card("WORLDS IN " + _active.Id, actions,
+            "The active world is " + _active.LevelName + ". World ZIP import/export uses the same stopped-server safety rules as the Android edition."));
         RefreshWorlds();
         return Scroll(root);
     }
@@ -968,6 +975,55 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         catch (Exception ex) { SetStatus("Could not open file: " + ex.Message); }
+    }
+
+    private void ImportWorldZip()
+    {
+        if (IsServerRunning(_active)) { SetStatus("Stop the server before importing a world."); return; }
+        var dialog = new OpenFileDialog { Filter = "Minecraft world ZIP (*.zip)|*.zip|ZIP archives (*.zip)|*.zip" };
+        if (dialog.ShowDialog() != true) return;
+        var suggestedName = Path.GetFileNameWithoutExtension(dialog.FileName);
+        var worldName = Prompt("Import world", "World folder name", Regex.Replace(suggestedName, @"[^A-Za-z0-9._-]", "-"));
+        if (string.IsNullOrWhiteSpace(worldName)) return;
+        try
+        {
+            var imported = _worldArchives.Import(_active, dialog.FileName, worldName);
+            _active.LevelName = imported;
+            SaveProfiles();
+            WriteServerProperties(_active);
+            SetStatus("Imported world " + imported + " and selected it for the next start.");
+            RefreshWorlds();
+        }
+        catch (Exception ex)
+        {
+            SetStatus("World import failed: " + ex.Message);
+            MessageBox.Show(ex.Message, "World import", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ExportSelectedWorld()
+    {
+        if (IsServerRunning(_active)) { SetStatus("Stop the server before exporting a world."); return; }
+        var name = SelectedWorldName();
+        if (string.IsNullOrWhiteSpace(name)) { SetStatus("Select a world first."); return; }
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Minecraft world ZIP (*.zip)|*.zip",
+            FileName = name + "-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".zip",
+            AddExtension = true,
+            DefaultExt = ".zip"
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var output = _worldArchives.Export(_active, name, dialog.FileName);
+            SetStatus("World exported to " + output);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("World export failed: " + ex.Message);
+            MessageBox.Show(ex.Message, "World export", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void RefreshWorlds()
