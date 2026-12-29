@@ -1,0 +1,53 @@
+name: RustMC Host Windows Desktop Build
+
+on:
+  push:
+    branches: [main, windows-desktop-port]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build native Windows x64 app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish self-contained Windows executable
+        run: >
+          dotnet publish windows/RustMcHost.Windows/RustMcHost.Windows.csproj
+          --configuration Release
+          --runtime win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=None
+          -p:DebugSymbols=false
+          --output artifacts/windows-x64
+
+      - name: Package Windows build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path artifacts/windows-x64/* -DestinationPath artifacts/RustMC-Host-Windows-x64.zip -Force
+          Get-FileHash artifacts/RustMC-Host-Windows-x64.zip -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RustMC-Host-Windows-x64
+          path: artifacts/RustMC-Host-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
