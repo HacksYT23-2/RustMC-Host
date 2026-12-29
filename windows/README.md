@@ -17,7 +17,7 @@ This folder contains the native Windows desktop edition of RustMC Host.
 - Modrinth search and compatible file download with SHA-1 verification
 
 ## Feature parity still in progress
-The Android app has more mature workflows than this first desktop preview. In particular, server-side .mrpack installation, scheduled backups, automatic crash restart, richer metrics/TPS parsing, and full import/export/edit operations in the file manager still need implementation and validation on Windows. Android-specific runtime management and foreground-service behavior are intentionally not reused.
+The Android app still has more mature workflows than this first desktop preview. Fabric/Forge .mrpack server installation is now included, with server-side files, optional/client-only filtering, trusted-host HTTPS downloads and SHA-1 verification. Scheduled backups, automatic crash restart, richer metrics/TPS parsing, and full import/export/edit operations in the file manager still need implementation and validation on Windows. Android-specific runtime management and foreground-service behavior are intentionally not reused.
 
 ## Build locally
 Install the .NET 10 SDK, then run:

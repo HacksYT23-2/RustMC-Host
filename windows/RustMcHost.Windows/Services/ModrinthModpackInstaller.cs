@@ -160,7 +160,7 @@ public sealed class ModrinthModpackInstaller
 
     private static string SafeTarget(string root, string relativePath)
     {
-        var normalized = relativePath.Replace('\\', '/');
+        var normalized = relativePath.Replace('\\', '/').TrimEnd('/');
         if (string.IsNullOrWhiteSpace(normalized) || normalized.StartsWith('/') ||
             normalized.Contains(':') || normalized.Contains('\0') ||
             normalized.Split('/').Any(part => part is "" or "." or ".."))
