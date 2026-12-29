@@ -55,6 +55,11 @@ public partial class MainWindow : Window
         _processes.StatusChanged += OnStatusChanged;
         UpdateChrome();
         Navigate("Dashboard");
+        Loaded += async (_, _) =>
+        {
+            if (_active.AutoStartOnLaunch)
+                await StartServerAsync();
+        };
     }
 
     private void Navigate_Click(object sender, RoutedEventArgs e)

@@ -9,7 +9,7 @@ This folder contains the native Windows desktop edition of RustMC Host.
 - Per-user data stored under %LOCALAPPDATA%\RustMC Host
 
 ## Current Windows preview
-- Persistent isolated server profiles
+- Persistent isolated server profiles, profile auto-start, and up to three automatic crash-restart attempts
 - Windows Java runtime discovery and Temurin downloads (Java 8, 17, 21 and 25)
 - Vanilla, Paper, Purpur, Fabric and Forge installation paths
 - Direct Java process launch, live console output, commands, graceful stop
@@ -17,7 +17,7 @@ This folder contains the native Windows desktop edition of RustMC Host.
 - Modrinth search and compatible file download with SHA-1 verification
 
 ## Feature parity still in progress
-The Android app still has more mature workflows than this first desktop preview. Fabric/Forge .mrpack server installation is now included, with server-side files, optional/client-only filtering, trusted-host HTTPS downloads and SHA-1 verification. Scheduled backups, automatic crash restart, richer metrics/TPS parsing, and full import/export/edit operations in the file manager still need implementation and validation on Windows. Android-specific runtime management and foreground-service behavior are intentionally not reused.
+The Android app still has more mature workflows than this first desktop preview. Fabric/Forge .mrpack server installation and world ZIP import/export are included, with path validation and extraction limits. Scheduled backups, richer metrics/TPS parsing, profile import/export, and the full import/export/edit/copy/move/rename file-manager workflow still need implementation and validation on Windows. Android-specific runtime management and foreground-service behavior are intentionally not reused.
 
 ## Build locally
 Install the .NET 10 SDK, then run:

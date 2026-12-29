@@ -12,7 +12,8 @@ public static class JavaRuntimeService
 
     public static string ResolveJava(ServerProfile profile)
     {
-        if (!string.IsNullOrWhiteSpace(profile.JavaPath) && File.Exists(profile.JavaPath))
+        if (!string.IsNullOrWhiteSpace(profile.JavaPath) && File.Exists(profile.JavaPath) &&
+            ReadMajor(profile.JavaPath) == profile.JavaMajor)
             return Path.GetFullPath(profile.JavaPath);
 
         var runtime = GetInstalled().FirstOrDefault(r => r.Major == profile.JavaMajor);
