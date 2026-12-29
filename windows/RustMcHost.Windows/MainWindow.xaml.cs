@@ -391,46 +391,37 @@ public partial class MainWindow : Window
 
     private UIElement BuildFiles()
     {
-        var root = Page("Server file manager", "File changes are confined to this profile's server folder. Links and reparse points are hidden.");
+        var root = Page("Server file manager", "Manage files inside the active profile. Paths are confined to the server folder and reparse points are blocked.");
         var serverRoot = _store.GetServerDirectory(_active);
         if (string.IsNullOrWhiteSpace(_currentDirectory) || !_currentDirectory.StartsWith(serverRoot, StringComparison.OrdinalIgnoreCase))
             _currentDirectory = serverRoot;
         var pathText = Text(_currentDirectory, 10, MutedBrush);
         _fileList = new ListBox
         {
-            Height = 420, Background = new SolidColorBrush(Color.FromRgb(9, 13, 20)),
+            Height = 380, Background = new SolidColorBrush(Color.FromRgb(9, 13, 20)),
             Foreground = Brushes.White, BorderBrush = CardBorder, Padding = new Thickness(8)
         };
         var controls = new StackPanel();
-        controls.Children.Add(Row(Action("Up one folder", (_, _) =>
+        controls.Children.Add(Row(
+            Action("Up", (_, _) =>
             {
                 var parent = Directory.GetParent(_currentDirectory)?.FullName;
                 if (parent is not null && IsUnder(serverRoot, parent)) { _currentDirectory = parent; RefreshFiles(pathText); }
             }),
             Action("Refresh", (_, _) => RefreshFiles(pathText)),
-            Action("Create folder", (_, _) =>
-            {
-                var name = Prompt("New folder", "Folder name");
-                if (!string.IsNullOrWhiteSpace(name))
-                {
-                    _fileManager.CreateFolder(serverRoot, _currentDirectory, name);
-                    RefreshFiles(pathText);
-                }
-            }),
+            Action("New folder", (_, _) => CreateFileSystemEntry(true, pathText)),
+            Action("New file", (_, _) => CreateFileSystemEntry(false, pathText)),
+            Action("Import…", (_, _) => ImportFiles(pathText)),
             Action("Open in Explorer", (_, _) => OpenFolder(_currentDirectory))));
         controls.Children.Add(pathText);
         controls.Children.Add(_fileList);
-        controls.Children.Add(Action("Delete selected entry", (_, _) =>
-        {
-            if (_fileList.SelectedItem is FileSystemInfo entry)
-            {
-                if (MessageBox.Show("Delete " + entry.Name + "?", "RustMC Host", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-                {
-                    _fileManager.Delete(serverRoot, _currentDirectory, entry);
-                    RefreshFiles(pathText);
-                }
-            }
-        }));
+        controls.Children.Add(Row(
+            Action("Duplicate", (_, _) => DuplicateSelectedEntry(pathText)),
+            Action("Rename", (_, _) => RenameSelectedEntry(pathText)),
+            Action("Export…", (_, _) => ExportSelectedFile()),
+            Action("Edit text", (_, _) => EditSelectedText()),
+            Action("Extract ZIP", (_, _) => ExtractSelectedZip(pathText)),
+            Action("Delete", (_, _) => DeleteSelectedEntry(pathText))));
         _fileList.MouseDoubleClick += (_, _) =>
         {
             if (_fileList.SelectedItem is DirectoryInfo directory)
@@ -441,8 +432,142 @@ public partial class MainWindow : Window
             else if (_fileList.SelectedItem is FileInfo file) OpenFile(file.FullName);
         };
         RefreshFiles(pathText);
-        root.Children.Add(Card("BROWSER", controls, "Double-click a folder to open it. Double-click a text file to edit it with the Windows default app."));
+        root.Children.Add(Card("BROWSER", controls, "Double-click folders to navigate. Text files up to 1 MB open in the built-in editor; other files use their Windows default app."));
         return Scroll(root);
+    }
+
+    private void CreateFileSystemEntry(bool folder, TextBlock pathText)
+    {
+        var name = Prompt(folder ? "New folder" : "New file", folder ? "Folder name" : "File name");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try
+        {
+            if (folder) _fileManager.CreateFolder(_store.GetServerDirectory(_active), _currentDirectory, name);
+            else _fileManager.CreateFile(_store.GetServerDirectory(_active), _currentDirectory, name);
+            RefreshFiles(pathText);
+        }
+        catch (Exception ex) { SetStatus(ex.Message); }
+    }
+
+    private void RenameSelectedEntry(TextBlock pathText)
+    {
+        if (_fileList?.SelectedItem is not FileSystemInfo entry) { SetStatus("Select a file or folder first."); return; }
+        var name = Prompt("Rename", "New name", entry.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try { _fileManager.Rename(_store.GetServerDirectory(_active), _currentDirectory, entry, name); RefreshFiles(pathText); }
+        catch (Exception ex) { SetStatus(ex.Message); }
+    }
+
+    private void DuplicateSelectedEntry(TextBlock pathText)
+    {
+        if (_fileList?.SelectedItem is not FileSystemInfo entry) { SetStatus("Select a file or folder first."); return; }
+        try
+        {
+            var duplicate = _fileManager.Duplicate(_store.GetServerDirectory(_active), _currentDirectory, entry);
+            SetStatus("Created " + Path.GetFileName(duplicate));
+            RefreshFiles(pathText);
+        }
+        catch (Exception ex) { SetStatus("Duplicate failed: " + ex.Message); }
+    }
+
+    private void ImportFiles(TextBlock pathText)
+    {
+        if (IsServerRunning(_active)) { SetStatus("Stop the server before importing files."); return; }
+        var dialog = new OpenFileDialog { Filter = "All files (*.*)|*.*", Multiselect = true };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            foreach (var file in dialog.FileNames)
+                _fileManager.ImportFile(_store.GetServerDirectory(_active), _currentDirectory, file);
+            SetStatus("Imported " + dialog.FileNames.Length + " file(s).");
+            RefreshFiles(pathText);
+        }
+        catch (Exception ex) { SetStatus("Import failed: " + ex.Message); }
+    }
+
+    private void ExportSelectedFile()
+    {
+        if (_fileList?.SelectedItem is not FileInfo file) { SetStatus("Select a file to export."); return; }
+        var dialog = new SaveFileDialog { FileName = file.Name, Filter = "All files (*.*)|*.*", OverwritePrompt = true };
+        if (dialog.ShowDialog() != true) return;
+        try { _fileManager.ExportFile(_store.GetServerDirectory(_active), _currentDirectory, file, dialog.FileName); SetStatus("Exported " + file.Name); }
+        catch (Exception ex) { SetStatus("Export failed: " + ex.Message); }
+    }
+
+    private void EditSelectedText()
+    {
+        if (_fileList?.SelectedItem is not FileInfo file) { SetStatus("Select a text file first."); return; }
+        try
+        {
+            var root = _store.GetServerDirectory(_active);
+            var contents = _fileManager.ReadText(root, file.FullName);
+            if (contents is null) { SetStatus("Only valid UTF-8 text files up to 1 MB can be edited here."); return; }
+            var editor = new Window
+            {
+                Title = "Edit " + file.Name, Width = 850, Height = 620, MinWidth = 500, MinHeight = 350,
+                Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = new SolidColorBrush(Color.FromRgb(12, 15, 22)), Foreground = Brushes.White
+            };
+            var panel = new DockPanel { Margin = new Thickness(14) };
+            var buttons = Row(new Button { Content = "Save", Padding = new Thickness(18, 8, 18, 8) },
+                new Button { Content = "Cancel", Padding = new Thickness(18, 8, 18, 8) });
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            panel.Children.Add(buttons);
+            var textBox = new TextBox
+            {
+                Text = contents, AcceptsReturn = true, AcceptsTab = true,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                TextWrapping = TextWrapping.NoWrap,
+                FontFamily = new FontFamily("Cascadia Mono"), FontSize = 12,
+                Background = new SolidColorBrush(Color.FromRgb(8, 12, 19)),
+                Foreground = Brushes.White, Padding = new Thickness(10)
+            };
+            panel.Children.Add(textBox);
+            var save = (Button)buttons.Children[0];
+            var cancel = (Button)buttons.Children[1];
+            save.Click += (_, _) =>
+            {
+                try
+                {
+                    _fileManager.WriteText(root, file.FullName, textBox.Text);
+                    editor.DialogResult = true;
+                    SetStatus("Saved " + file.Name);
+                }
+                catch (Exception ex) { MessageBox.Show(ex.Message, "File editor", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            };
+            cancel.Click += (_, _) => editor.DialogResult = false;
+            editor.Content = panel;
+            editor.ShowDialog();
+        }
+        catch (Exception ex) { SetStatus("Edit failed: " + ex.Message); }
+    }
+
+    private void ExtractSelectedZip(TextBlock pathText)
+    {
+        if (_fileList?.SelectedItem is not FileInfo file || !file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        { SetStatus("Select a ZIP archive first."); return; }
+        if (IsServerRunning(_active)) { SetStatus("Stop the server before extracting files."); return; }
+        try
+        {
+            var folder = _fileManager.Unzip(_store.GetServerDirectory(_active), _currentDirectory, file);
+            SetStatus("Extracted to " + Path.GetFileName(folder));
+            RefreshFiles(pathText);
+        }
+        catch (Exception ex) { SetStatus("Extract failed: " + ex.Message); }
+    }
+
+    private void DeleteSelectedEntry(TextBlock pathText)
+    {
+        if (_fileList?.SelectedItem is not FileSystemInfo entry) { SetStatus("Select a file or folder first."); return; }
+        if (MessageBox.Show("Delete " + entry.Name + "?", "RustMC Host", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        try
+        {
+            _fileManager.Delete(_store.GetServerDirectory(_active), _currentDirectory, entry);
+            SetStatus("Deleted " + entry.Name);
+            RefreshFiles(pathText);
+        }
+        catch (Exception ex) { SetStatus("Delete failed: " + ex.Message); }
     }
 
     private UIElement BuildWorlds()
