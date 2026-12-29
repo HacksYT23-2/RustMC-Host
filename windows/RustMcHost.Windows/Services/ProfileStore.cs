@@ -32,8 +32,7 @@ public sealed class ProfileStore
                     .Select(g => g.First()).ToList();
                 if (valid.Count > 0)
                 {
-                    if (valid.All(p => p.Id != "default"))
-                        valid.Insert(0, new ServerProfile());
+                    if (valid.All(p => p.Id != "default")) valid.Insert(0, new ServerProfile());
                     Save(valid);
                     return valid;
                 }
@@ -55,8 +54,7 @@ public sealed class ProfileStore
         var list = profiles.ToList();
         foreach (var profile in list)
         {
-            if (!IsValidId(profile.Id))
-                throw new InvalidOperationException("Profile ID is invalid.");
+            if (!IsValidId(profile.Id)) throw new InvalidOperationException("Profile ID is invalid.");
             Directory.CreateDirectory(GetServerDirectory(profile));
         }
         var temporary = ProfilesFile + ".tmp";
@@ -84,8 +82,8 @@ public sealed class ProfileStore
     {
         if (!IsValidId(profile.Id)) throw new InvalidOperationException("Invalid profile ID.");
         var result = Path.GetFullPath(Path.Combine(ServersPath, profile.Id));
-        var root = Path.GetFullPath(ServersPath) + Path.DirectorySeparatorChar;
-        if (!result.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        var prefix = Path.GetFullPath(ServersPath) + Path.DirectorySeparatorChar;
+        if (!result.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Profile folder escapes the server data directory.");
         Directory.CreateDirectory(result);
         return result;
@@ -102,4 +100,7 @@ public sealed class ProfileStore
     public static bool IsValidId(string? id) =>
         !string.IsNullOrWhiteSpace(id) && id.Length <= 32 &&
         id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '_' or '-');
+
+    public static string ServerDirectoryFor(ServerProfile profile) =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RustMC Host", "Servers", profile.Id);
 }
