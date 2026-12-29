@@ -7,6 +7,9 @@ namespace RustMcHost.Windows.Services;
 public sealed class ServerProcessManager
 {
     private readonly ConcurrentDictionary<string, Process> _processes = new();
+    private readonly ConcurrentDictionary<string, int> _restartAttempts = new();
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _restartDelays = new();
+    private readonly ConcurrentDictionary<string, byte> _stopRequested = new();
     private readonly ProfileStore _store;
 
     public event Action<string, string>? OutputReceived;
@@ -21,6 +24,14 @@ public sealed class ServerProcessManager
         _processes.Where(pair => !pair.Value.HasExited).Select(pair => pair.Key).ToArray();
 
     public async Task StartAsync(ServerProfile profile)
+    {
+        CancelPendingRestart(profile.Id);
+        _stopRequested.TryRemove(profile.Id, out _);
+        _restartAttempts[profile.Id] = 0;
+        await StartProcessAsync(profile);
+    }
+
+    private async Task StartProcessAsync(ServerProfile profile)
     {
         if (IsRunning(profile.Id)) throw new InvalidOperationException("This server is already running.");
         if (!profile.EulaAccepted)
@@ -97,10 +108,39 @@ public sealed class ServerProcessManager
             };
             process.Exited += (_, _) =>
             {
-                string status = process.ExitCode == 0 ? "STOPPED" : "CRASHED";
-                AppendLog(profile, "[Host] Server process exited with code " + process.ExitCode);
+                var exitCode = -1;
+                try { exitCode = process.ExitCode; } catch { }
                 _processes.TryRemove(profile.Id, out _);
-                StatusChanged?.Invoke(profile.Id, status);
+
+                if (_stopRequested.TryRemove(profile.Id, out _))
+                {
+                    _restartAttempts.TryRemove(profile.Id, out _);
+                    AppendLog(profile, "[Host] Server stopped.");
+                    StatusChanged?.Invoke(profile.Id, "STOPPED");
+                    return;
+                }
+
+                if (profile.AutoRestart && exitCode != 0)
+                {
+                    var attempt = _restartAttempts.AddOrUpdate(profile.Id, 1, (_, previous) => previous + 1);
+                    if (attempt <= 3)
+                    {
+                        AppendLog(profile, $"[Host] Server crashed with exit code {exitCode}. Automatic restart {attempt}/3 in 5 seconds.");
+                        StatusChanged?.Invoke(profile.Id, "RESTARTING");
+                        var delay = new CancellationTokenSource();
+                        if (_restartDelays.TryAdd(profile.Id, delay))
+                            _ = RestartAfterDelayAsync(profile, delay);
+                        else
+                            delay.Dispose();
+                        return;
+                    }
+                    AppendLog(profile, "[Host] Automatic restart limit reached (3 attempts).");
+                }
+
+                _restartAttempts.TryRemove(profile.Id, out _);
+                var finalStatus = exitCode == 0 ? "STOPPED" : "CRASHED";
+                AppendLog(profile, "[Host] Server process exited with code " + exitCode);
+                StatusChanged?.Invoke(profile.Id, finalStatus);
             };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
@@ -124,7 +164,13 @@ public sealed class ServerProcessManager
 
     public async Task StopAsync(string profileId)
     {
-        if (!_processes.TryGetValue(profileId, out var process) || process.HasExited) return;
+        CancelPendingRestart(profileId);
+        if (!_processes.TryGetValue(profileId, out var process) || process.HasExited)
+        {
+            _restartAttempts.TryRemove(profileId, out _);
+            return;
+        }
+        _stopRequested[profileId] = 0;
         StatusChanged?.Invoke(profileId, "STOPPING");
         try
         {
@@ -143,13 +189,16 @@ public sealed class ServerProcessManager
         finally
         {
             _processes.TryRemove(profileId, out _);
+            _stopRequested.TryRemove(profileId, out _);
+            _restartAttempts.TryRemove(profileId, out _);
             try { process.Dispose(); } catch { }
         }
     }
 
     public async Task StopAllAsync()
     {
-        foreach (var id in RunningProfileIds)
+        var ids = _processes.Keys.Concat(_restartDelays.Keys).Distinct().ToArray();
+        foreach (var id in ids)
             await StopAsync(id);
     }
 
@@ -167,11 +216,47 @@ public sealed class ServerProcessManager
     public string GetStatus(ServerProfile profile)
     {
         if (IsRunning(profile.Id)) return "RUNNING";
+        if (_restartDelays.ContainsKey(profile.Id)) return "RESTARTING";
         var log = Path.Combine(_store.GetServerDirectory(profile), "server.log");
         if (!File.Exists(log)) return File.Exists(Path.Combine(_store.GetServerDirectory(profile), "server.jar")) ? "READY" : "NOT SET UP";
         var text = File.ReadAllText(log);
         if (text.Contains("[Host] Server process exited with code")) return "STOPPED";
         return "STOPPED";
+    }
+
+    private void CancelPendingRestart(string profileId)
+    {
+        if (_restartDelays.TryRemove(profileId, out var pending))
+        {
+            try { pending.Cancel(); } catch { }
+            try { pending.Dispose(); } catch { }
+        }
+    }
+
+    private async Task RestartAfterDelayAsync(ServerProfile profile, CancellationTokenSource delay)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), delay.Token);
+            if (delay.IsCancellationRequested) return;
+            if (_restartDelays.TryGetValue(profile.Id, out var current) && ReferenceEquals(current, delay))
+                _restartDelays.TryRemove(profile.Id, out _);
+            if (delay.IsCancellationRequested) return;
+            await StartProcessAsync(profile);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            AppendLog(profile, "[Host] Automatic restart could not start: " + ex.Message);
+            _restartAttempts.TryRemove(profile.Id, out _);
+            StatusChanged?.Invoke(profile.Id, "CRASHED");
+        }
+        finally
+        {
+            if (_restartDelays.TryGetValue(profile.Id, out var current) && ReferenceEquals(current, delay))
+                _restartDelays.TryRemove(profile.Id, out _);
+            try { delay.Dispose(); } catch { }
+        }
     }
 
     private void AppendLog(ServerProfile profile, string line)
