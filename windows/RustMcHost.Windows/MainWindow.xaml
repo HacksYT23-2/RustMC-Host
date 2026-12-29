@@ -17,33 +17,33 @@
                             <TextBlock Text="RM" FontSize="16" FontWeight="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="RUSTMC HOST" FontSize="17" FontWeight="Bold" LetterSpacing="1"/>
+                            <TextBlock Text="RUSTMC HOST" FontSize="17" FontWeight="Bold"/>
                             <TextBlock Text="JAVA SERVER CONTROL" FontSize="9" Foreground="{StaticResource MutedBrush}" FontWeight="SemiBold"/>
                         </StackPanel>
                     </StackPanel>
                     <Border Margin="0,20,0,8" Background="#241C27" CornerRadius="10" Padding="10,7">
-                        <TextBlock Text="WINDOWS DESKTOP · PREVIEW" Foreground="#F2A0A8" FontSize="10" FontWeight="Bold" CharacterSpacing="1"/>
+                        <TextBlock Text="WINDOWS DESKTOP · PREVIEW" Foreground="#F2A0A8" FontSize="10" FontWeight="Bold"/>
                     </Border>
                 </StackPanel>
                 <StackPanel Margin="12,0,12,16">
-                    <TextBlock Text="WORKSPACE" Foreground="#77849A" FontSize="10" FontWeight="Bold" Margin="12,12,0,7" CharacterSpacing="1.5"/>
+                    <TextBlock Text="WORKSPACE" Foreground="#77849A" FontSize="10" FontWeight="Bold" Margin="12,12,0,7"/>
                     <Button Tag="Dashboard" Click="Navigate_Click" Content="◈   Dashboard" HorizontalContentAlignment="Left"/>
                     <Button Tag="Servers" Click="Navigate_Click" Content="▣   Server profiles" HorizontalContentAlignment="Left"/>
                     <Button Tag="Software" Click="Navigate_Click" Content="↓   Server software" HorizontalContentAlignment="Left"/>
                     <Button Tag="Java" Click="Navigate_Click" Content="☕   Java runtimes" HorizontalContentAlignment="Left"/>
                     <Button Tag="Console" Click="Navigate_Click" Content="⌁   Live console" HorizontalContentAlignment="Left"/>
-                    <TextBlock Text="SERVER TOOLS" Foreground="#77849A" FontSize="10" FontWeight="Bold" Margin="12,20,0,7" CharacterSpacing="1.5"/>
+                    <TextBlock Text="SERVER TOOLS" Foreground="#77849A" FontSize="10" FontWeight="Bold" Margin="12,20,0,7"/>
                     <Button Tag="Files" Click="Navigate_Click" Content="▤   File manager" HorizontalContentAlignment="Left"/>
                     <Button Tag="Worlds" Click="Navigate_Click" Content="◉   Worlds" HorizontalContentAlignment="Left"/>
                     <Button Tag="Backups" Click="Navigate_Click" Content="▧   Backups" HorizontalContentAlignment="Left"/>
                     <Button Tag="Modrinth" Click="Navigate_Click" Content="✧   Mods &amp; plugins" HorizontalContentAlignment="Left"/>
                     <Button Tag="Players" Click="Navigate_Click" Content="♙   Player tools" HorizontalContentAlignment="Left"/>
-                    <TextBlock Text="CONFIGURATION" Foreground="#77849A" FontSize="10" FontWeight="Bold" Margin="12,20,0,7" CharacterSpacing="1.5"/>
+                    <TextBlock Text="CONFIGURATION" Foreground="#77849A" FontSize="10" FontWeight="Bold" Margin="12,20,0,7"/>
                     <Button Tag="Settings" Click="Navigate_Click" Content="⚙   Settings" HorizontalContentAlignment="Left"/>
                 </StackPanel>
                 <Border DockPanel.Dock="Bottom" Background="#171E2A" CornerRadius="12" Margin="14" Padding="12">
                     <StackPanel>
-                        <TextBlock Text="ACTIVE PROFILE" Foreground="{StaticResource MutedBrush}" FontSize="9" FontWeight="Bold" CharacterSpacing="1.2"/>
+                        <TextBlock Text="ACTIVE PROFILE" Foreground="{StaticResource MutedBrush}" FontSize="9" FontWeight="Bold"/>
                         <TextBlock x:Name="SidebarProfile" Text="RustMC Server" FontSize="13" FontWeight="SemiBold" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
                         <TextBlock x:Name="SidebarStatus" Text="● STOPPED" FontSize="10" Foreground="#F0C18D" Margin="0,4,0,0"/>
                     </StackPanel>

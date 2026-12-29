@@ -88,7 +88,7 @@ public sealed class ModrinthService
             await using (var input = await response.Content.ReadAsStreamAsync(token))
             await using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, true))
             {
-                using var sha1 = SHA1.Create();
+                using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
                 var buffer = new byte[64 * 1024];
                 long total = 0;
                 while (true)
@@ -97,12 +97,12 @@ public sealed class ModrinthService
                     if (read == 0) break;
                     total += read;
                     if (total > 250L * 1024 * 1024) throw new InvalidOperationException("Download exceeded the 250 MB safety limit.");
-                    sha1.TransformBlock(buffer, 0, read, null, 0);
+                    sha1.AppendData(buffer.AsSpan(0, read));
                     await output.WriteAsync(buffer.AsMemory(0, read), token);
                 }
-                sha1.TransformFinalBlock([], 0, 0);
+                var actualHash = Convert.ToHexString(sha1.GetHashAndReset());
                 if (!string.IsNullOrWhiteSpace(file.Sha1) &&
-                    !Convert.ToHexString(sha1.Hash!).Equals(file.Sha1, StringComparison.OrdinalIgnoreCase))
+                    !actualHash.Equals(file.Sha1, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("SHA-1 verification failed. The downloaded file was discarded.");
             }
             File.Move(partial, destination);

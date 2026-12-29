@@ -618,7 +618,6 @@ public partial class MainWindow : Window
         return stack;
     }
 
-    private void AddStat(Grid grid, int column, string label, string value, bool unused = false) { }
 
     private void UpdateChrome()
     {
