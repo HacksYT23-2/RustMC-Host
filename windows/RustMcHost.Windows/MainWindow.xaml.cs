@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly BackupService _backups;
     private readonly FileManagerService _fileManager = new();
     private readonly ModrinthService _modrinth = new();
+    private readonly ModrinthModpackInstaller _modpackInstaller = new();
     private List<ServerProfile> _profiles;
     private ServerProfile _active;
     private string _page = "Dashboard";
@@ -490,6 +491,7 @@ public partial class MainWindow : Window
         }, status), true)));
         controls.Children.Add(Row(Text("Loader", 11, MutedBrush), loader, Text("Minecraft", 11, MutedBrush), version));
         controls.Children.Add(_modrinthList);
+        controls.Children.Add(Action("Install Modrinth .mrpack…", async (_, _) => await InstallModrinthPackAsync(status), true));
         controls.Children.Add(Action("Install latest compatible file", async (_, _) =>
         {
             if (_modrinthList.SelectedIndex < 0 || _modrinthList.SelectedIndex >= _foundProjects.Count)
@@ -510,6 +512,49 @@ public partial class MainWindow : Window
         controls.Children.Add(status);
         root.Children.Add(Card("MODRINTH", controls));
         return Scroll(root);
+    }
+
+    private async Task InstallModrinthPackAsync(TextBlock status)
+    {
+        if (IsServerRunning(_active))
+        {
+            status.Text = "Stop the server before installing a modpack.";
+            return;
+        }
+        var dialog = new OpenFileDialog { Filter = "Modrinth modpack (*.mrpack)|*.mrpack|All files (*.*)|*.*" };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var metadata = ModrinthModpackInstaller.Inspect(dialog.FileName);
+            if (metadata.LoaderId == "fabric-loader")
+            {
+                _active.Software = "FABRIC";
+                _active.FabricLoaderVersion = metadata.LoaderVersion;
+                _active.ForgeBuild = "";
+            }
+            else
+            {
+                _active.Software = "FORGE";
+                _active.FabricLoaderVersion = "";
+                _active.ForgeBuild = metadata.MinecraftVersion + "-" + metadata.LoaderVersion;
+            }
+            _active.MinecraftVersion = metadata.MinecraftVersion;
+            SaveProfiles();
+
+            var directory = _store.GetServerDirectory(_active);
+            var progress = new Progress<string>(message => status.Text = message);
+            status.Text = "Installing " + metadata.Name + " server software…";
+            await _softwareInstaller.InstallAsync(_active, directory, progress);
+            var result = await _modpackInstaller.InstallAsync(dialog.FileName, directory, progress);
+            SaveProfiles();
+            status.Text = $"Installed {result.Name}: {result.FilesInstalled} server files, skipped {result.ClientOnlySkipped} client-only and {result.OptionalSkipped} optional files.";
+            UpdateChrome();
+        }
+        catch (Exception ex)
+        {
+            status.Text = "Modpack install failed: " + ex.Message;
+            MessageBox.Show(ex.ToString(), "Modrinth modpack installer", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private UIElement BuildPlayers()

@@ -51,7 +51,7 @@ public sealed class ServerSoftwareInstaller
                 break;
 
             case "FABRIC":
-                await InstallFabricAsync(version, target, progress, cancellationToken);
+                await InstallFabricAsync(profile, version, target, progress, cancellationToken);
                 break;
 
             case "FORGE":
@@ -98,14 +98,21 @@ public sealed class ServerSoftwareInstaller
         await DownloadJarAsync(urlLegacy, target, progress, token);
     }
 
-    private static async Task InstallFabricAsync(string version, string target, IProgress<string>? progress, CancellationToken token)
+    private static async Task InstallFabricAsync(ServerProfile profile, string version, string target, IProgress<string>? progress, CancellationToken token)
     {
         var encoded = Uri.EscapeDataString(version);
         progress?.Report("Checking available Fabric loaders…");
         using var loaders = await GetJsonAsync($"https://meta.fabricmc.net/v2/versions/loader/{encoded}", token);
         var loader = loaders.RootElement.EnumerateArray().FirstOrDefault();
         if (loader.ValueKind == JsonValueKind.Undefined) throw new InvalidOperationException("No Fabric loader is published for " + version);
-        var loaderVersion = loader.GetProperty("loader").GetProperty("version").GetString()!;
+        var loaderVersion = string.IsNullOrWhiteSpace(profile.FabricLoaderVersion)
+            ? loader.GetProperty("loader").GetProperty("version").GetString()!
+            : profile.FabricLoaderVersion;
+        if (!loaders.RootElement.EnumerateArray().Any(item =>
+            item.TryGetProperty("loader", out var details) &&
+            details.TryGetProperty("version", out var value) &&
+            string.Equals(value.GetString(), loaderVersion, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"Fabric loader {loaderVersion} is not compatible with Minecraft {version}.");
         using var installers = await GetJsonAsync("https://meta.fabricmc.net/v2/versions/installer", token);
         var installer = installers.RootElement.EnumerateArray()
             .FirstOrDefault(v => v.TryGetProperty("stable", out var stable) && stable.GetBoolean());
@@ -128,7 +135,10 @@ public sealed class ServerSoftwareInstaller
         var forgeIds = XDocument.Parse(xml).Descendants("version").Select(x => x.Value.Trim())
             .Where(v => v.StartsWith(version + "-", StringComparison.OrdinalIgnoreCase)).ToArray();
         var forgeId = string.IsNullOrWhiteSpace(profile.ForgeBuild)
-            ? forgeIds.LastOrDefault() : version + "-" + profile.ForgeBuild;
+            ? forgeIds.LastOrDefault()
+            : profile.ForgeBuild.StartsWith(version + "-", StringComparison.OrdinalIgnoreCase)
+                ? profile.ForgeBuild
+                : version + "-" + profile.ForgeBuild;
         if (string.IsNullOrWhiteSpace(forgeId))
             throw new InvalidOperationException("Forge does not publish an installer for Minecraft " + version);
 

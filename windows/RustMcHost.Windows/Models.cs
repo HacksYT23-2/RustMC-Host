@@ -9,6 +9,7 @@ public sealed class ServerProfile
     public string MinecraftVersion { get; set; } = "1.21.4";
     public string Software { get; set; } = "VANILLA";
     public string ForgeBuild { get; set; } = "";
+    public string FabricLoaderVersion { get; set; } = "";
     public string JavaPath { get; set; } = "";
     public int JavaMajor { get; set; } = 21;
     public string InitialHeap { get; set; } = "512M";
